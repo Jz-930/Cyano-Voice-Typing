@@ -42,10 +42,9 @@ struct VoiceUIDemoApp: App {
 
         // 菜单栏里真的放一个图标，点开就是 `MenuBarMenu`。
         MenuBarExtra {
-            MenuBarMenu(state: MenuBarSamples.state(DemoModel.activities[demo.menuActivity].1),
-                        actions: MenuBarActions(quit: { NSApp.terminate(nil) }))
+            MenuBarMenu(state: demo.menuState, actions: MenuBarActions(quit: { NSApp.terminate(nil) }))
         } label: {
-            MenuBarLabel(style: MenuBarSamples.state(DemoModel.activities[demo.menuActivity].1).iconStyle)
+            MenuBarLabel(style: demo.menuState.iconStyle)
         }
         .menuBarExtraStyle(.menu)
     }
@@ -137,6 +136,7 @@ struct DemoRoot: View {
             let region = "\(Int(window.frame.minX)),\(Int(top)),\(Int(window.frame.width)),\(Int(window.frame.height))"
             try? "\(window.windowNumber)\n\(region)".write(toFile: path, atomically: true, encoding: .utf8)
         }
+        if let path = options.openMenuFile { openStatusMenu(writingWindowIDTo: path) }
         guard options.tab == "hud" else { return }
         if let index = options.stateIndex {
             let samples = HUDSamples.gallery(placement: demo.placement)
@@ -146,6 +146,35 @@ struct DemoRoot: View {
             player.play(steps, loop: false)
         }
     }
+}
+
+/// `--open-menu`：点开菜单栏里的演示图标。菜单打开后主线程在菜单的事件循环里，
+/// 所以用加进 `.common` 模式的计时器去找菜单窗口（本进程、弹出菜单层级），把编号写进文件。
+@MainActor
+private func openStatusMenu(writingWindowIDTo path: String) {
+    let timer = Timer(timeInterval: 0.8, repeats: false) { _ in
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        let menu = list.first {
+            ($0[kCGWindowOwnerPID as String] as? Int32) == getpid()
+                && ($0[kCGWindowLayer as String] as? Int ?? 0) >= Int(NSWindow.Level.popUpMenu.rawValue)
+        }
+        if let id = menu?[kCGWindowNumber as String] as? Int {
+            try? "\(id)".write(toFile: path, atomically: true, encoding: .utf8)
+        }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    let button = NSApp.windows
+        .filter { String(describing: type(of: $0)).contains("StatusBar") }
+        .compactMap { $0.contentView.flatMap(findStatusButton) }
+        .first
+    button?.performClick(nil)
+}
+
+@MainActor
+private func findStatusButton(in view: NSView) -> NSButton? {
+    if let button = view as? NSButton { return button }
+    for sub in view.subviews { if let found = findStatusButton(in: sub) { return found } }
+    return nil
 }
 
 /// `--print-timeline`：打印所选时间线每一步的累计时刻（按 1× 速度），方便脚本对准某一段截图。

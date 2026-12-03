@@ -33,10 +33,20 @@ final class DemoModel {
         reduceMotion = o.reduceMotion
         reduceTransparency = o.reduceTransparency
         usePanel = o.usePanel
+        menuActivity = o.menuActivity
     }
 
     var colorScheme: ColorScheme? {
         appearance == "light" ? .light : appearance == "dark" ? .dark : nil
+    }
+
+    /// 菜单栏里那个真图标点开后的菜单状态（含省电模式开关）。
+    var menuState: MenuBarState {
+        var s = MenuBarSamples.state(Self.activities[menuActivity].1)
+        let o = DemoOptions.current
+        s.powerSaving = o.powerSaving
+        if s.activity == .listening { s.sessionPowerSaving = o.menuNextTime ? !o.powerSaving : o.powerSaving }
+        return s
     }
 
     static let tabs = [("hud", "浮窗"), ("menu", "菜单栏"), ("settings", "设置窗口"), ("onboarding", "首次引导")]

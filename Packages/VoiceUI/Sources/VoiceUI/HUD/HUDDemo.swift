@@ -105,13 +105,13 @@ public enum HUDDemoTimeline: String, CaseIterable, Identifiable, Sendable {
             }
             add(0.25, "说完，停顿", { $0.inputLevel = 0.03 })
         }
-        /// 省电模式说一段：不出字，只有音量（真实的均方根电平量级，0.01～0.2）起伏。
+        /// 省电模式说一段：不出字，只有音量起伏。取笔记本内建麦克风正常说话的均方根电平量级（约 -44～-20 dB）。
         func murmur(seconds: Double, seed: Double) {
             let step = 0.06
             var t = 0.0
             while t < seconds {
                 let syllable = abs(sin((t + seed) * 9.3)) * (0.6 + 0.4 * abs(sin((t + seed) * 2.1)))
-                let level = 0.012 + 0.17 * syllable * syllable
+                let level = 0.006 + 0.094 * syllable * syllable
                 add(step, "说话：音量条跟着升降", { $0.inputLevel = level })
                 t += step
             }

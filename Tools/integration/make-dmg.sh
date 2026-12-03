@@ -63,10 +63,11 @@ for pair in 16:icon-32 32:icon-64 128:icon-256 256:icon-512 512:icon-1024; do
 done
 /usr/bin/iconutil -c icns "$iconset" -o "$work/VolumeIcon.icns"
 
-# 2. 可写的空白映像，大小按应用实际占用留出余量。
-app_kib="$(/usr/bin/du -sk "$app" | /usr/bin/awk '{print $1}')"
-size_mib=$(( app_kib / 1024 + 200 ))
-/usr/bin/hdiutil create -quiet -size "${size_mib}m" -fs HFS+ -volname "$volume_name" -type UDIF "$work/rw.dmg"
+# 2. 可写的空白映像。hdiutil 的 m 按十进制兆计，HFS+ 本身也占地方，余量按一成加 300 MB 留足；
+#    压成只读映像时空白部分不占体积。
+app_kib="$(/usr/bin/du -A -sk "$app" | /usr/bin/awk '{print $1}')"
+size_mb=$(( app_kib * 1024 * 11 / 10 / 1000000 + 300 ))
+/usr/bin/hdiutil create -quiet -size "${size_mb}m" -fs HFS+ -volname "$volume_name" -type UDIF "$work/rw.dmg"
 mkdir "$mountpoint"
 /usr/bin/hdiutil attach -quiet -readwrite -noverify -noautoopen -mountpoint "$mountpoint" "$work/rw.dmg"
 # 制作期间不让系统索引这个卷，卸载前再去掉标记，最终映像里不带它。
@@ -74,6 +75,8 @@ mkdir "$mountpoint"
 
 # 3. 放进应用、"应用程序"快捷方式、背景和卷图标。
 /usr/bin/ditto "$app" "$mountpoint/$app_name"
+# ditto 写满磁盘时不一定返回失败，复制完先核对签名，缺文件就停。
+/usr/bin/codesign --verify --strict --deep "$mountpoint/$app_name" || fail "复制进映像的应用不完整"
 /bin/ln -s /Applications "$mountpoint/$folder_link"
 mkdir "$mountpoint/.background"
 /bin/cp "$work/background.tiff" "$mountpoint/.background/background.tiff"

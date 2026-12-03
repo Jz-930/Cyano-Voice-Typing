@@ -27,7 +27,7 @@ verify_app() {
 import plistlib
 import sys
 
-entitlements = plistlib.load(sys.stdin.buffer)
+entitlements = plistlib.loads(sys.stdin.buffer.read())
 for key in ("com.apple.security.get-task-allow", "get-task-allow"):
     if entitlements.get(key, False) is not False:
         raise SystemExit("Release 签名允许调试附加：" + key)

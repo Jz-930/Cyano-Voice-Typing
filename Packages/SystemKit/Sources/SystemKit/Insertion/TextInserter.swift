@@ -50,13 +50,6 @@ public actor TextInserter {
         public init() {}
     }
 
-    private struct Lease {
-        var snapshot: PasteboardSnapshot
-        var changeCount: Int
-        var automatic: Bool
-        var deadline: ContinuousClock.Instant
-    }
-
     private struct Target: Sendable {
         var pid: pid_t
         var pasteKeyCode: CGKeyCode
@@ -77,10 +70,9 @@ public actor TextInserter {
     private let pasteboard: NSPasteboard
     private let bundleID: String?
     private let secureInput: @Sendable () -> Bool
-    private var pending: Lease?
-    private var restoration: Task<Void, Never>?
+    private let owner = UUID()
+    private let cancellationGeneration = OSAllocatedUnfairLock(initialState: 0)
     private var finished = false
-    private var cancellationGeneration = 0
 
     /// - Parameter pasteboardName: 验证时传入独立命名的剪贴板；该剪贴板只允许测试手动复制路径。
     public init(options: Options = Options(), pasteboardName: NSPasteboard.Name = .general,
@@ -109,38 +101,35 @@ public actor TextInserter {
         guard !finished, !Task.isCancelled else { return .blocked(reason: .cancelled) }
         if secureInput() { return .blocked(reason: .secureInput) }
 
-        let generation = cancellationGeneration
+        let generation = cancellationGeneration.withLock { $0 }
         let target = method == .clipboardOnly && pasteboard.name != .general ? nil : await Target.current()
         let element = if let target, AXIsProcessTrusted(), pasteboard.name == .general {
             AccessibilityText.focusedElement(in: target.pid)
         } else { nil as AXUIElement? }
-        // 前一次自动粘贴等待目标读取时，后续请求顺延，避免把两次粘贴都变成后一次文字。
-        while let lease = pending, lease.automatic, lease.deadline > .now, owns(lease) {
-            do { try await ContinuousClock().sleep(until: lease.deadline) }
-            catch { return .blocked(reason: .cancelled) }
+        guard cancellationGeneration.withLock({ $0 == generation }), !Task.isCancelled else {
+            return .blocked(reason: .cancelled)
         }
-        guard generation == cancellationGeneration, !Task.isCancelled else { return .blocked(reason: .cancelled) }
         if secureInput() { return .blocked(reason: .secureInput) }
 
         if let element, AccessibilityText.isSecure(element) { return .blocked(reason: .secureInput) }
 
         if method == .clipboardOnly || pasteboard.name != .general {
-            return finalizePasteboard(text, reason: .requested, target: nil, element: nil)
+            return await finalizePasteboard(text, generation: generation, reason: .requested, target: nil, element: nil)
         }
         guard let target, target.isActive else {
-            return finalizePasteboard(text, reason: .targetChanged, target: nil, element: nil)
+            return await finalizePasteboard(text, generation: generation, reason: .targetChanged, target: nil, element: nil)
         }
-        // NSTextInputClient 的组字信息只对本进程的控件可用。输入法启用时让用户先处理候选词。
+        // 只有能确认自有控件正在组字时，才让用户先处理候选词。
         guard AXIsProcessTrusted() else {
-            return finalizePasteboard(text, reason: .accessibilityNotGranted, target: nil, element: nil)
+            return await finalizePasteboard(text, generation: generation, reason: .accessibilityNotGranted, target: nil, element: nil)
         }
         if target.composition.requiresManualPaste {
-            return finalizePasteboard(text, reason: .markedText, target: nil, element: nil)
+            return await finalizePasteboard(text, generation: generation, reason: .markedText, target: nil, element: nil)
         }
         if method == .accessibility, target.composition.allowsSelectionWrite,
            let element, AccessibilityText.supportsSelectionWrite(element) {
             guard stillFocused(element, in: target) else {
-                return finalizePasteboard(text, reason: .targetChanged, target: nil, element: nil)
+                return await finalizePasteboard(text, generation: generation, reason: .targetChanged, target: nil, element: nil)
             }
             if secureInput() || AccessibilityText.isSecure(element) { return .blocked(reason: .secureInput) }
             guard !Task.isCancelled else { return .blocked(reason: .cancelled) }
@@ -151,97 +140,44 @@ public actor TextInserter {
             }
         }
         guard Self.canPostKeystrokes() else {
-            return finalizePasteboard(text, reason: .eventPostingNotGranted, target: nil, element: nil)
+            return await finalizePasteboard(text, generation: generation, reason: .eventPostingNotGranted, target: nil, element: nil)
         }
-        return finalizePasteboard(text, reason: .targetChanged, target: target, element: element)
+        return await finalizePasteboard(text, generation: generation, reason: .targetChanged, target: target, element: element)
     }
 
     /// 正常退出前先停止接受新请求，再恢复仍由本次写入占有的剪贴板。
-    public func finish() {
+    public func finish() async {
         finished = true
-        restorePendingClipboard()
+        await restorePendingClipboard()
     }
 
     /// App 可在明确取消此次送达时提前恢复。板已由其他应用改写时只释放快照。
-    public func restorePendingClipboard() {
-        cancellationGeneration &+= 1
-        restoreLease()
+    public func restorePendingClipboard() async {
+        cancellationGeneration.withLock { $0 &+= 1 }
+        await ClipboardDelivery.shared.restore(pasteboard.name, owner: owner)
     }
 
-    private func restoreLease() {
-        restoration?.cancel()
-        restoration = nil
-        guard let lease = pending else { return }
-        pending = nil
-        if owns(lease), !lease.snapshot.restore(to: pasteboard, ifChangeCount: lease.changeCount) {
-            Log.insert.error("剪贴板恢复未完成")
-        }
+    private func finalizePasteboard(_ text: String, generation: Int, reason: FallbackReason,
+                                    target: Target?, element: AXUIElement?) async -> Outcome {
+        let name = pasteboard.name
+        let destination = target.map { PasteDestination(pid: $0.pid, element: element, keyCode: $0.pasteKeyCode) }
+        let checks = ClipboardDelivery.Checks(focus: {
+            guard name == .general, AXIsProcessTrusted() else { return nil }
+            if let focused = AccessibilityText.focusedElement() {
+                var pid: pid_t = 0
+                let secure = AccessibilityText.isSecure(focused)
+                AXUIElementGetPid(focused, &pid)
+                return PasteFocus(pid: pid, element: focused, isSecure: secure)
+            }
+            // 有些应用不暴露焦点元素。这时仍能按当前活跃 PID 送达。
+            guard let target, target.isActive else { return nil }
+            return PasteFocus(pid: target.pid, element: nil, isSecure: false)
+        }, secureInput: secureInput, targetIsActive: { target?.isActive == true }, canPost: Self.canPostKeystrokes,
+           post: { KeystrokePoster.postPaste(keyCode: $0.keyCode, to: $0.pid) },
+           cancelled: { [cancellationGeneration] in cancellationGeneration.withLock { $0 != generation } })
+        return await ClipboardDelivery.shared.send(text, to: name, owner: owner, bundleID: bundleID,
+                                                   options: options, reason: reason, destination: destination, checks: checks)
     }
-
-    private func finalizePasteboard(_ text: String, reason: FallbackReason, target: Target?,
-                                    element: AXUIElement?) -> Outcome {
-        let expected = pasteboard.changeCount
-        let snapshot: PasteboardSnapshot?
-        if let pending, pending.changeCount == expected {
-            snapshot = pending.snapshot
-        } else {
-            snapshot = PasteboardSnapshot.captureAll(from: pasteboard)
-        }
-        guard let snapshot else { return .blocked(reason: .clipboardUnavailable) }
-
-        var fallback = reason
-        var destination = target
-        if let target, !stillFocused(element, in: target) { destination = nil }
-        if secureInput() { return .blocked(reason: .secureInput) }
-        // AX 密码框可能不会同时打开安全键盘输入。写板前再检查当前控件。
-        if pasteboard.name == .general, AXIsProcessTrusted(),
-           let focused = AccessibilityText.focusedElement(), AccessibilityText.isSecure(focused) {
-            return .blocked(reason: .secureInput)
-        }
-        if secureInput() { return .blocked(reason: .secureInput) }
-        guard !Task.isCancelled else { return .blocked(reason: .cancelled) }
-        if destination != nil && !Self.canPostKeystrokes() {
-            destination = nil
-            fallback = .eventPostingNotGranted
-        }
-
-        let change: Int
-        switch PasteboardMarkers.writeText(text, to: pasteboard, sourceBundleID: bundleID, replacing: expected) {
-        case let .written(value): change = value
-        case let .failed(value):
-            snapshot.restore(to: pasteboard, ifChangeCount: value)
-            return .blocked(reason: .clipboardUnavailable)
-        case .changed: return .blocked(reason: .clipboardUnavailable)
-        }
-
-        let automatic: Bool
-        if let destination, destination.isActive, pasteboard.changeCount == change, !secureInput() {
-            automatic = KeystrokePoster.postPaste(keyCode: destination.pasteKeyCode, to: destination.pid)
-            if !automatic { fallback = .eventCreationFailed }
-        } else {
-            automatic = false
-        }
-        let duration = automatic ? options.restoreDelay : options.manualPasteDuration
-        let deadline = ContinuousClock.now + min(max(duration, .zero), .seconds(30))
-        pending = Lease(snapshot: snapshot, changeCount: change, automatic: automatic, deadline: deadline)
-        if secureInput() {
-            restoreLease()
-            return automatic ? .inserted(method: .paste) : .blocked(reason: .secureInput)
-        }
-        if !automatic, pasteboard.changeCount != change {
-            restoreLease()
-            return .blocked(reason: .clipboardUnavailable)
-        }
-        restoration?.cancel()
-        restoration = Task { [weak self] in
-            do { try await ContinuousClock().sleep(until: deadline) }
-            catch { return }
-            await self?.restore(expected: change)
-        }
-        return automatic ? .inserted(method: .paste) : .copiedToClipboard(reason: fallback)
-    }
-
-    private func owns(_ lease: Lease) -> Bool { pasteboard.changeCount == lease.changeCount }
 
     private func stillFocused(_ element: AXUIElement?, in target: Target) -> Bool {
         guard target.isActive else { return false }
@@ -249,8 +185,4 @@ public actor TextInserter {
         return AccessibilityText.focusedElement(in: target.pid).map { CFEqual(element, $0) } == true
     }
 
-    private func restore(expected: Int) {
-        guard pending?.changeCount == expected else { return }
-        restoreLease()
-    }
 }

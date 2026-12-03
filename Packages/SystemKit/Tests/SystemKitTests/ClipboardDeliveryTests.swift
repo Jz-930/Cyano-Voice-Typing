@@ -75,6 +75,42 @@ struct ClipboardDeliveryTests {
         #expect(board.changeCount == restoredChange)
     }
 
+    private final class PromisedPayload: NSObject, NSPasteboardItemDataProvider {
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+
+        func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+            reads.withLock { $0 += 1 }
+            item.setString("外部合成内容", forType: type)
+        }
+    }
+
+    @Test(arguments: ["org.nspasteboard.TransientType", "org.nspasteboard.ConcealedType"], [false, true])
+    func 外部临时或隐匿标记只查类型不读取也不覆盖(marker: String, staleLocalLease: Bool) async {
+        let board = newBoard()
+        defer { board.releaseGlobally() }
+        let inserter = TextInserter(options: .init(), pasteboardName: board.name, bundleID: "test", secureInput: { false })
+        if staleLocalLease {
+            #expect(await inserter.insert("此前的本地临时板", method: .clipboardOnly) == .copiedToClipboard(reason: .requested))
+        }
+
+        let provider = PromisedPayload()
+        let external = NSPasteboardItem()
+        #expect(external.setDataProvider(provider, forTypes: [.string]))
+        // 外部板的标记也可能在正文以外的第二个条目。
+        let taggedItem = NSPasteboardItem()
+        let markerType = NSPasteboard.PasteboardType(marker)
+        #expect(taggedItem.setData(Data(), forType: markerType))
+        board.clearContents()
+        #expect(board.writeObjects([external, taggedItem]))
+        let externalChange = board.changeCount
+
+        #expect(await inserter.insert("后续临时送达", method: .clipboardOnly) == .blocked(reason: .clipboardUnavailable))
+        await inserter.finish()
+        #expect(board.changeCount == externalChange)
+        #expect(board.pasteboardItems?.last?.types.contains(markerType) == true)
+        #expect(provider.reads.withLock { $0 } == 0)
+    }
+
     enum FinalFocus: CaseIterable, Sendable {
         case unchanged
         case anotherElement

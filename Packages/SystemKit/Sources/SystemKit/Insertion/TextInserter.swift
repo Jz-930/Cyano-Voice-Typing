@@ -10,6 +10,13 @@ import os
 /// 退路：辅助功能接口直接写入选中位置；或只把文字留在剪贴板，由界面提示用户手动粘贴。
 ///
 /// 是一个 actor：剪贴板读取和辅助功能调用都可能因对方应用无响应而卡住，不能放在主线程。
+// TODO(实现方): 以下各项只有最基础实现或尚未实测，见交接说明《交给实现方的活》：
+//   1. 各应用（文本编辑、备忘录、终端、Safari/Chrome、Electron）× 英文/拼音输入法的实测结果表；
+//   2. 中文输入法正在组字（有 marked text）时先提交或放弃组字再粘贴；
+//   3. restoreDelay 按实测调整，慢应用（Electron）可能需要更长；
+//   4. 输入失败的判定与退路（目前只在缺权限/安全输入时退回剪贴板，无法察觉"⌘V 发出但目标没收到"）；
+//   5. 安全输入框检测已用 IsSecureEventInputEnabled，未实测；
+//   6. macOS 27.3 据报拆分了辅助功能权限，AXIsProcessTrusted() 为真时按键仍可能被丢弃，需复核。
 public actor TextInserter {
     public enum Method: String, Sendable, CaseIterable {
         /// 剪贴板加 ⌘V（默认）。

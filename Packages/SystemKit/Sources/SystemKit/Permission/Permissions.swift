@@ -63,6 +63,9 @@ public struct PermissionSnapshot: Equatable, Sendable {
 }
 
 /// 权限的检测、申请与跳转。检测调用都很轻，可在主线程调用。
+// TODO(实现方): 开发期权限是否随重新构建失效需实测（已用固定开发证书签名，理论上不会）；
+//   未询问过的"输入监控"在本机 27.2 上 IOHIDCheckAccess 报的是 denied 而不是 unknown，引导文案要按此处理；
+//   x-apple.systempreferences 跳转地址在 macOS 26/27 上能否直达对应页面需实测。
 public enum Permissions {
     public static func status(of kind: PermissionKind) -> PermissionStatus {
         switch kind {

@@ -45,6 +45,8 @@ public final class UserDefaultsPanelPlacementStore: PanelPlacementStore {
 /// 尺寸跟随的做法：内容用 `onGeometryChange` 上报自己的理想尺寸，宿主在下一轮主循环再改窗口大小。
 /// 不让 NSHostingView 的约束直接驱动窗口尺寸——那样会在 AppKit 布局过程中改窗口框，
 /// 实测在 macOS 27.2 上触发 "_postWindowNeedsUpdateConstraints" 异常导致崩溃。
+// TODO(实现方): 多显示器（插拔、主屏切换、不同缩放）下的定位和记住位置只做了纯逻辑单测，未实机验证；
+//   全屏应用、台前调度、多桌面下的可见性未实测；显示/隐藏动画由界面线定。
 @MainActor
 public final class FloatingPanelHost {
     private let panel: NonActivatingPanel

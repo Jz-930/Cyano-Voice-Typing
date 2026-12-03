@@ -22,6 +22,18 @@ verify_app() {
     /usr/bin/codesign -dv --verbose=2 "$app" 2>&1 |
         awk '/^Authority=Apple Development:/ { found=1 } END { exit !found }' ||
         fail "应用需要使用本机 Apple Development 证书签名"
+    /usr/bin/codesign -d --xml --entitlements - "$app" 2>/dev/null |
+        /usr/bin/env python3 -c '
+import plistlib
+import sys
+
+entitlements = plistlib.load(sys.stdin.buffer)
+for key in ("com.apple.security.get-task-allow", "get-task-allow"):
+    if entitlements.get(key, False) is not False:
+        raise SystemExit("Release 签名允许调试附加：" + key)
+if entitlements.get("com.apple.security.device.audio-input") is not True:
+    raise SystemExit("Release 签名缺少麦克风 entitlement")
+' || fail "Release entitlement 校验未通过"
     [[ -s "$resources/ThirdParty/ModelNotices.json" && -s "$resources/ThirdParty/RuntimeNotices.txt" &&
        -s "$resources/ThirdParty/Apache-2.0-Qwen3-ASR.txt" && -s "$resources/ThirdParty/MIT-Silero-VAD.txt" ]] ||
         fail "应用包缺少第三方许可材料"

@@ -47,7 +47,6 @@ struct MenuDemo: View {
     private var actions: MenuBarActions {
         MenuBarActions(
             toggleDictation: { log = "点了：开始 / 结束听写" },
-            copyLastResult: { log = "点了：复制上一次结果" },
             selectEngine: { engineID = $0; log = "选了引擎：\($0)" },
             selectMicrophone: { microphoneID = $0; log = "选了麦克风：\($0 ?? "系统默认")" },
             openSettings: { log = "点了：设置…" },
@@ -99,7 +98,7 @@ struct SettingsDemo: View {
             requestPermission: { kind in
                 if let i = status.permissions.firstIndex(where: { $0.kind == kind }) { status.permissions[i].state = .granted }
             },
-            setLevelMonitoring: { levelOn = $0 },
+            setInputMeter: { levelOn = $0; status.inputMeterEnabled = $0 },
             showOnboarding: {},
             open: { _ in }
         )

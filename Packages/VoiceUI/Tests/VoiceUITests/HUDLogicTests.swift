@@ -413,3 +413,14 @@ struct HUDModelTests {
         #expect(model.state.phase == .delivered(.typed))
     }
 }
+
+
+@Test("空识别提示可被旁白读出，停留后自动收起且不接管鼠标")
+@MainActor
+func emptyResultPresentation() {
+    let result = HUDPresentation(HUDState(phase: .emptyResult))
+    #expect(result.card == .emptyResult)
+    #expect(!result.acceptsMouse)
+    #expect(result.autoDismissDelay != nil)
+    #expect(!HUDView.accessibilityLabel(for: result).isEmpty)
+}

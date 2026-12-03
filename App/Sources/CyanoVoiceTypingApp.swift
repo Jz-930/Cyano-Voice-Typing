@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import VoiceUI
 
@@ -5,14 +6,17 @@ import VoiceUI
 /// 界面都来自 VoiceUI：菜单栏图标和菜单、设置窗口、首次引导；浮窗在 `AppModel` 里经 `FloatingPanelHost` 显示。
 @main
 struct CyanoVoiceTypingApp: App {
+    @NSApplicationDelegateAdaptor(AppLifecycle.self) private var lifecycle
     @State private var model = AppModel.shared
 
     var body: some Scene {
         MenuBarExtra {
             MenuBarMenu(state: model.menuState, actions: model.menuActions)
             #if DEBUG
-                Divider()
-                Menu("调试") { DebugMenu(model: model) }
+                if DebugDictation.isIsolated {
+                    Divider()
+                    Menu("调试") { DebugMenu(model: model) }
+                }
             #endif
         } label: {
             MenuBarLabel(style: model.menuState.iconStyle)
@@ -29,12 +33,31 @@ struct CyanoVoiceTypingApp: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
 
-        // 首次引导。首次启动且缺权限或缺模型时由 AppModel 自动打开，之后可从设置的"权限"页再打开。
+        // 首次引导。首次启动且缺权限时由 AppModel 自动打开，之后可从设置的"权限"页再打开。
         Window(VoiceUIText.appName, id: WindowRouter.WindowID.onboarding.rawValue) {
             OnboardingView(state: model.onboardingState, actions: model.onboardingActions)
         }
         .windowResizability(.contentSize)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
+    }
+}
+
+@MainActor
+private final class AppLifecycle: NSObject, NSApplicationDelegate {
+    private var terminating = false
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        AppModel.shared.refreshLoginItem()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !terminating else { return .terminateLater }
+        terminating = true
+        Task {
+            await AppModel.shared.prepareToQuit()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 }

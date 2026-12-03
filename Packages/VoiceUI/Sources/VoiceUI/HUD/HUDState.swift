@@ -41,6 +41,8 @@ public enum HUDPhase: Equatable, Sendable {
     case listening
     /// 已按结束键：正在收尾音、出最终结果。
     case processing
+    /// 没有识别到文字，短暂停留后收起。
+    case emptyResult
     /// 文字已送达。
     case delivered(HUDDelivery)
     /// 失败或中断，录音已保留。不会自动消失。

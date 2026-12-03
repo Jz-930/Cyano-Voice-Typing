@@ -9,8 +9,8 @@ import SystemKit
 // | 接入点 | 现在用的 |
 // | --- | --- |
 // | 录音会话 | VoiceCore 的 `RecordingSessionController`（AppModel 直接持有） |
-// | 识别引擎 | VoiceEngines 的 `EngineFactory`，按设置选 1.7B / 0.6B / 模拟（`EngineSetup`） |
-// | 音频来源 | `SwitchableAudioSource`：平时是麦克风（实现方待做），调试时换成合成语音 |
+// | 识别引擎 | VoiceEngines 的 `EngineFactory`，按设置选完整或轻型（`EngineSetup`） |
+// | 音频来源 | `MicrophoneAudioSource`，隔离调试使用合成语音 |
 // | 文字送达 | `SystemKitTextDelivery`：SystemKit 的 `TextInserter` 包成 VoiceCore 的 `TextDelivering` |
 // | 浮窗内容 | `VoiceUIPanelFactory`（`VoiceUIPanel.swift`）：VoiceUI 的 `HUDView` |
 // | 菜单、设置、引导 | VoiceUI 的 `MenuBarMenu` / `SettingsView` / `OnboardingView`，值和状态由 `AppModel+Interface.swift` 提供 |
@@ -80,6 +80,8 @@ enum PanelStage: Equatable, Sendable {
     case recording
     /// 已按结束：收尾音、识别、送达都算"正在处理"。
     case processing
+    /// 没有识别到文字，显示短提示后收起。
+    case emptyResult
     /// 刚送达，短暂显示后收起（时长由浮窗界面定）。
     case delivered(PanelDelivery)
     /// 刚取消，浮窗收起。
@@ -115,7 +117,7 @@ enum PanelEngineStatus: Equatable, Sendable {
     case unloaded
     case loading
     case ready
-    case failed(String)
+    case failed
 }
 
 /// 浮窗显示用的状态，由 AppModel 根据会话控制器更新。
@@ -126,8 +128,6 @@ final class PanelModel {
     /// 预览文字（已经过后处理）。只显示，不输入到目标应用。
     var previewText = ""
     var engineStatus: PanelEngineStatus = .unloaded
-    /// 当前模型给用户看的名字，如"千问 1.7B（8 位）"。
-    var modelName = ""
     /// 最近一块音频的电平，0...1。
     var audioLevel: Float = 0
     /// 本次已录时长（秒）。

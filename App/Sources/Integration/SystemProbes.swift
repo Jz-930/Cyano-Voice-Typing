@@ -1,4 +1,4 @@
-import AVFoundation
+import CoreAudio
 import Darwin
 import Foundation
 
@@ -17,11 +17,27 @@ enum ProcessMemory {
     }
 }
 
-/// 系统默认输入设备。
-// TODO(实现方): 输入设备列表、默认设备变化的监听随真实麦克风采集一起做（核心线）；这里只取一次名字给设置界面显示。
-enum DefaultMicrophone {
-    /// 只查名字，不打开设备，不会触发麦克风权限询问。可能稍慢，不要在主线程调用。
-    nonisolated static func name() -> String? {
-        AVCaptureDevice.default(for: .audio)?.localizedName
+/// 观察设备及默认输入的变动。只订阅设备属性，不打开输入。
+@MainActor
+final class MicrophoneNotifications {
+    private let system = AudioObjectID(kAudioObjectSystemObject)
+    private let listener: AudioObjectPropertyListenerBlock
+    private var addresses: [AudioObjectPropertyAddress] = []
+
+    init(onChange: @escaping @MainActor () -> Void) {
+        listener = { _, _ in MainActor.assumeIsolated { onChange() } }
+        for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice] {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            if AudioObjectAddPropertyListenerBlock(system, &address, .main, listener) == noErr {
+                addresses.append(address)
+            }
+        }
+    }
+
+    isolated deinit {
+        for var address in addresses {
+            AudioObjectRemovePropertyListenerBlock(system, &address, .main, listener)
+        }
     }
 }

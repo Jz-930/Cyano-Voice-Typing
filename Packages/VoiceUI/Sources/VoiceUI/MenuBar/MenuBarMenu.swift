@@ -23,8 +23,6 @@ public struct MenuBarMenu: View {
             if let hotkey = state.hotkeyLabel { Text(hotkey) }
         }
         .disabled(!state.canToggleDictation)
-        Button(Strings.Menu.copyLast, action: actions.copyLastResult)
-            .disabled(!state.hasLastResult)
 
         if !state.engines.isEmpty {
             Section(Strings.Menu.engines) {
@@ -167,7 +165,6 @@ public enum MenuBarSamples {
     public static func state(_ activity: MenuBarActivity) -> MenuBarState {
         MenuBarState(activity: activity,
                      hotkeyLabel: HotkeyDisplay.primaryLabel(.default),
-                     hasLastResult: true,
                      engines: engines,
                      selectedEngineID: "full",
                      microphones: microphones,

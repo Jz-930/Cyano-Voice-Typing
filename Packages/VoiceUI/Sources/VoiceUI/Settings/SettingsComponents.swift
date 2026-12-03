@@ -125,10 +125,9 @@ struct TitledNote: View {
 }
 
 /// 组合键录制：点"录制"后按下新的组合键；Esc 取消。只在本窗口内接收按键，不是全局监听。
-// TODO(实现方): 录到的组合键没有做冲突检查（和系统快捷键、和已启用的其他触发方式）；
-//   系统线的 `ComboTrigger.validate()` 能给出是否可注册，App 可在 `values` 变化时校验并提示。
 struct ComboRecorder: View {
     @Binding var combo: ComboHotkey
+    var setCapture: (Bool) -> Bool = { _ in true }
     @State private var isRecording = false
     @State private var needsModifier = false
     @State private var monitor = MonitorBox()
@@ -149,9 +148,11 @@ struct ComboRecorder: View {
         }
         .animation(.easeOut(duration: 0.15), value: isRecording)
         .onDisappear(perform: stop)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in stop() }
     }
 
     private func start() {
+        guard setCapture(true) else { return }
         needsModifier = false
         isRecording = true
         monitor.token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -161,9 +162,11 @@ struct ComboRecorder: View {
     }
 
     private func stop() {
+        guard isRecording else { return }
         if let token = monitor.token { NSEvent.removeMonitor(token) }
         monitor.token = nil
         isRecording = false
+        _ = setCapture(false)
     }
 
     private func handle(_ event: NSEvent) {
@@ -172,13 +175,15 @@ struct ComboRecorder: View {
             stop()
             return
         }
-        guard !modifiers.isEmpty else {
+        guard !modifiers.isEmpty || ComboHotkey.isFunctionKey(event.keyCode) else {
             needsModifier = true
             return
         }
-        combo.keyCode = event.keyCode
-        combo.keyLabel = HotkeyDisplay.keyLabel(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers)
-        combo.modifiers = modifiers
+        var candidate = combo
+        candidate.keyCode = event.keyCode
+        candidate.keyLabel = HotkeyDisplay.keyLabel(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers)
+        candidate.modifiers = modifiers
+        combo = candidate
         stop()
     }
 

@@ -109,6 +109,7 @@ public struct HUDView: View {
         case .check: return Strings.HUD.a11yTyped
         case .clipboard: return Strings.HUD.copied + Strings.HUD.copiedHint
         case .alert, .micOff:
+            if presentation.card == .emptyResult { return Strings.HUD.emptyResult }
             if case let .failure(failure) = presentation.card { return HUDCard.title(for: failure.reason) }
             return ""
         }

@@ -30,6 +30,9 @@ struct HUDCard: View {
                             .lineLimit(1)
                             .fixedSize()
                             .transition(crossfade)
+                    case .emptyResult:
+                        message(title: Strings.HUD.emptyResult, detail: nil, separator: "")
+                            .transition(crossfade)
                     case .copied:
                         message(title: Strings.HUD.copied, detail: Strings.HUD.copiedHint, separator: "")
                             .transition(crossfade)

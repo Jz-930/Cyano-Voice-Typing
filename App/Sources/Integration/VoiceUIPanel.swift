@@ -85,6 +85,9 @@ final class VoiceUIPanelFactory: PanelContentFactory {
         case .processing:
             state.phase = .processing
             state.previewText = s.preview
+        case .emptyResult:
+            state.phase = .emptyResult
+            state.model = .ready
         case .delivered(.inserted):
             state.phase = .delivered(.typed)
             state.model = .ready

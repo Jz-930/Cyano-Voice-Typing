@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import Foundation
 
 // 快捷键设置用的朴素类型和显示文字。
@@ -114,8 +115,14 @@ public struct ComboHotkey: Equatable, Codable, Sendable {
         self.modifiers = modifiers
     }
 
-    /// 组合键至少要带一个修饰键。
-    public var isValid: Bool { !modifiers.isEmpty }
+    /// 功能键可单独使用，其余按键需要普通修饰键。
+    public var isValid: Bool { Self.isFunctionKey(keyCode) || (!modifiers.isEmpty && modifiers != [.shift]) }
+
+    static func isFunctionKey(_ keyCode: UInt16) -> Bool {
+        let keys = [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
+                    kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20]
+        return keys.contains(Int(keyCode))
+    }
 }
 
 /// 长按修饰键说话：按住开始，松开结束。

@@ -336,3 +336,16 @@ struct SettingsLogicTests {
         #expect(p.done == "320" && p.total == "640 MB")
     }
 }
+
+
+@Test("组合键仅允许功能键或带有效修饰键的普通按键")
+func supportsUnmodifiedFunctionKeys() {
+    var combo = ComboHotkey(keyCode: 96, modifiers: []) // F5
+    #expect(combo.isValid)
+    combo.keyCode = 49 // 空格
+    #expect(!combo.isValid)
+    combo.modifiers = [.shift]
+    #expect(!combo.isValid)
+    combo.modifiers = [.shift, .command]
+    #expect(combo.isValid)
+}

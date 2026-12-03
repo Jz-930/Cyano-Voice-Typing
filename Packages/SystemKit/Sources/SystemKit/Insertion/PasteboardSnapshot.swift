@@ -21,8 +21,7 @@ public struct PasteboardSnapshot: Sendable, Equatable {
     ]
 
     /// 仅在能取齐所有条目、所有类型时借用剪贴板。遇到延迟提供或已失效的数据，保留原板。
-    static func captureAll(from pb: NSPasteboard) -> PasteboardSnapshot? {
-        let items = pb.pasteboardItems ?? []
+    static func captureAll(_ items: [NSPasteboardItem]) -> PasteboardSnapshot? {
         var copy: [Item] = []
         for item in items {
             var entries: [(type: String, data: Data)] = []

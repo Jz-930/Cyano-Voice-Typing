@@ -44,6 +44,11 @@ actor ClipboardDelivery {
         let timer: Task<Void, Never>
     }
 
+    private static let protectedExternalTypes: Set<NSPasteboard.PasteboardType> = [
+        PasteboardMarkers.transient,
+        .init("org.nspasteboard.ConcealedType"),
+    ]
+
     private var leases: [NSPasteboard.Name: Lease] = [:]
 
     func send(_ text: String, to name: NSPasteboard.Name, owner: UUID, bundleID: String?,
@@ -60,10 +65,16 @@ actor ClipboardDelivery {
         guard !checks.cancelled(), !Task.isCancelled else { return .blocked(reason: .cancelled) }
         if checks.secureInput() { return .blocked(reason: .secureInput) }
         let expected = board.changeCount
-        let snapshot = if let lease = leases[name], lease.change == expected {
-            lease.snapshot
+        let snapshot: PasteboardSnapshot?
+        if let lease = leases[name], lease.change == expected {
+            snapshot = lease.snapshot
         } else {
-            PasteboardSnapshot.captureAll(from: board)
+            // 另一进程可能正在借板。只查看类型，避免触发它的延迟数据提供器。
+            let items = board.pasteboardItems ?? []
+            guard !items.contains(where: { !Self.protectedExternalTypes.isDisjoint(with: $0.types) }),
+                  Self.protectedExternalTypes.isDisjoint(with: board.types ?? []),
+                  board.changeCount == expected else { return .blocked(reason: .clipboardUnavailable) }
+            snapshot = PasteboardSnapshot.captureAll(items)
         }
         guard let snapshot else { return .blocked(reason: .clipboardUnavailable) }
         let before = checks.focus()

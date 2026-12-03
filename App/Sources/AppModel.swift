@@ -137,6 +137,7 @@ final class AppModel {
         self.microphone = microphone
         var settings = store.load()
         SettingsBridge.migratePreferences(&settings, store: store, preferences: prefs, defaults: defaults)
+        SettingsBridge.migratePreviewInterval(&settings, store: store, defaults: defaults)
         let idle = SettingsBridge.idleRelease(fromSeconds: settings.session.idleUnloadAfter)
         let savedChoice = SettingsBridge.engineChoice(forID: SettingsBridge.engineID(for: settings.engine)) ?? .primary
         if settings.session.idleUnloadAfter != idle.seconds || settings.engine != savedChoice {
@@ -1000,8 +1001,12 @@ final class AppModel {
             let resetOK = !isResetting && (defaults.persistentDomain(forName: DebugDictation.preferencesDomain) ?? [:]).isEmpty
                 && !settingsValues.temporaryClipboardOnly && settingsValues.text.replacements.isEmpty
                 && settingsValues.modelIdleRelease == .seconds30 && activeEngineChoice == .primary
-            let cache = await Task.detached { DebugSettingsCheck.legacyCacheRemoval() }.value
+            let fixtures = await Task.detached {
+                (DebugSettingsCheck.legacyCacheRemoval(), DebugSettingsCheck.previewIntervalMigration())
+            }.value
+            let (cache, preview) = fixtures
             DebugDictation.log.notice("隔离设置检查：偏好迁移=\(migrationOK) 设置落盘=\(settingsOK) 清空=\(resetOK) 旧缓存=\(cache.removed) 链接防护=\(cache.blockedLink)")
+            DebugDictation.log.notice("隔离预览迁移：旧默认=\(preview.legacyDefault) 自定义=\(preview.custom) 已迁移=\(preview.versioned)")
         }
 
         func debugCheckStartDuringTransition() async {
@@ -1028,7 +1033,9 @@ final class AppModel {
             deliveryPolicy.clipboardCleanup = Task { await priorClipboard.wait() }
             testReplacementEngine = next
             testTarget.open()
-            await scriptedInput.setSamples(Array(repeating: 0.5, count: SpeechAudio.sampleRate))
+            var samples = Array(repeating: Float(0.125), count: SpeechAudio.sampleRate)
+            samples[0] = DebugGatedEngine.firstSample
+            await scriptedInput.setSamples(samples)
             chooseEngine(.simulated)
             requestRecording()
             let installedImmediately = controller.phase == .recording && controller.engine === next

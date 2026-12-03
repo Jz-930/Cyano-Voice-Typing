@@ -17,13 +17,12 @@ public enum EngineFactory {
 
 /// 模型放在哪、装没装好。
 public enum ModelLocation {
-    /// 应用正式运行时的模型根目录：`~/Library/Application Support/Cyano Voice Typing/Models`。
+    /// 开发工具和测试调用方可用的本地回退。正式 App 由 EngineSetup 显式传入签名包的 Models 目录。
     public static var applicationSupportRoot: URL {
         URL.applicationSupportDirectory.appending(path: "Cyano Voice Typing/Models", directoryHint: .isDirectory)
     }
 
-    /// 开发期的模型根目录：环境变量 `CYANO_MODELS_ROOT`，没有时用应用支持目录。
-    /// 开发机上把它指向主检出目录的 `models/`。
+    /// 本地工具可用 `CYANO_MODELS_ROOT` 指定目录，缺省时用应用支持目录。
     public static var defaultRoot: URL {
         if let override = ProcessInfo.processInfo.environment["CYANO_MODELS_ROOT"], !override.isEmpty {
             return URL(filePath: override, directoryHint: .isDirectory)
@@ -35,8 +34,6 @@ public enum ModelLocation {
     public enum Status: Equatable, Sendable {
         case installed
         case missing
-        // TODO(实现方): 加 .downloading(progress)、.corrupted；下载用依赖库的 HuggingFaceDownloader，
-        // 先下到临时目录、逐文件校验大小与 SHA-256，通过后再原子替换。
     }
 
     public static func status(of model: EngineModel, in root: URL = defaultRoot) -> Status {

@@ -1,0 +1,28 @@
+name: SystemCapabilityProbe
+options:
+  deploymentTarget:
+    macOS: "26.0"
+packages:
+  SystemKit:
+    path: ../../../Packages/SystemKit
+targets:
+  SystemCapabilityProbe:
+    type: application
+    platform: macOS
+    sources:
+      - SystemCapabilityProbe.swift
+    configFiles:
+      Debug: ../../../App/Config/Debug.xcconfig
+      Release: ../../../App/Config/Release.xcconfig
+    dependencies:
+      - package: SystemKit
+    settings:
+      base:
+        ARCHS: arm64
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "仅查询 Cyano 系统能力验证环境的授权状态。"
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_APP_SANDBOX: NO
+    scheme: {}

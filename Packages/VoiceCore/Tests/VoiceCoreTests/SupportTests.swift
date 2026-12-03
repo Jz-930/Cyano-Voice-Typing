@@ -19,6 +19,48 @@ struct TextPostProcessorTests {
         #expect(processor.process("Made in the U.S.") == "Made in the U.S.")
         #expect(TextPostProcessor().process("好的。") == "好的。")
     }
+    @Test func 独立填充词去掉而词内音节保留() {
+        let processor = TextPostProcessor()
+        #expect(processor.process("嗯，那个，先测试，呃，再提交。") == "先测试，再提交。")
+        #expect(processor.process("我想啊，那个方案可行。啊哈！金额到了。") == "我想啊，那个方案可行。啊哈！金额到了。")
+        #expect(processor.process("啊？") == "啊？")
+        #expect(TextPostProcessor(settings: .init(removeFillers: false)).process("嗯，好的") == "嗯，好的")
+    }
+
+    @Test func 独立指代以及词在回答中时保留() {
+        let processor = TextPostProcessor()
+        #expect(processor.process("那个。") == "那个。")
+        #expect(processor.process("嗯，那个。") == "那个。")
+        #expect(processor.process("我选 那个，继续下一项。") == "我选 那个，继续下一项。")
+        #expect(processor.process("嗯，那个，先检查。") == "先检查。")
+    }
+
+    @Test func 收起口吃而保留固有重复() {
+        let processor = TextPostProcessor()
+        #expect(processor.process("我我我觉得我们我们应该检查这个这个方案。") == "我觉得我们应该检查这个方案。")
+        #expect(processor.process("The the plan and and the test.") == "The plan and the test.")
+        #expect(processor.process("谢谢，看看，常常，哈哈哈。Very very good. They had had enough.") ==
+                "谢谢，看看，常常，哈哈哈。Very very good. They had had enough.")
+        #expect(TextPostProcessor(settings: .init(collapseRepeats: false)).process("我我我") == "我我我")
+    }
+
+    @Test func 标点宽度及数字与网址边界() {
+        let full = TextPostProcessor(settings: .init(punctuation: .fullWidth))
+        let half = TextPostProcessor(settings: .init(punctuation: .halfWidth))
+        #expect(full.process("你好, 请看(1,234.5), 10:30! U.S. ok.") == "你好， 请看（1,234.5）， 10:30！ U.S. ok。")
+        #expect(full.process("访问 https://example.org/a?q=x,y 或联系 hello@example.org; 示例.") ==
+                "访问 https://example.org/a?q=x,y 或联系 hello@example.org； 示例。")
+        #expect(half.process("甲、乙（结束）！之后。") == "甲,乙(结束)!之后.")
+        #expect(TextPostProcessor().process("中,英。") == "中,英。")
+    }
+    @Test func 裸域名查询参数和含中文标点的网址路径保留() {
+        let full = TextPostProcessor(settings: .init(punctuation: .fullWidth))
+        let half = TextPostProcessor(settings: .init(punctuation: .halfWidth))
+        #expect(full.process("打开 example.org/a?q=x,y 然后, 确认.") == "打开 example.org/a?q=x,y 然后， 确认。")
+        #expect(half.process("打开 https://example.org/甲、乙 然后，确认。") == "打开 https://example.org/甲、乙 然后,确认.")
+        #expect(half.process("打开 example.org/甲、乙 然后，确认。") == "打开 example.org/甲、乙 然后,确认.")
+    }
+
 }
 
 struct VoiceSettingsTests {
@@ -36,6 +78,14 @@ struct VoiceSettingsTests {
         #expect(settings.language == .english)
         #expect(settings.engine == .primary)
         #expect(settings.session == .default)
+    }
+
+    @Test func 旧版后处理设置补入默认标点() throws {
+        let data = Data(#"{"textProcessing":{"removeFillers":false,"collapseRepeats":false,"replacements":[]}}"#.utf8)
+        let settings = try JSONDecoder().decode(VoiceSettings.self, from: data).textProcessing
+        #expect(!settings.removeFillers)
+        #expect(!settings.collapseRepeats)
+        #expect(settings.punctuation == .keep)
     }
 
     @Test func 闲置释放默认三十秒() {

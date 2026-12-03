@@ -413,3 +413,28 @@ struct HUDModelTests {
         #expect(model.state.phase == .delivered(.typed))
     }
 }
+
+
+@Test("空识别提示可被旁白读出，停留后自动收起且不接管鼠标")
+@MainActor
+func emptyResultPresentation() {
+    let result = HUDPresentation(HUDState(phase: .emptyResult))
+    #expect(result.card == .emptyResult)
+    #expect(!result.acceptsMouse)
+    #expect(result.autoDismissDelay != nil)
+    #expect(!HUDView.accessibilityLabel(for: result).isEmpty)
+}
+
+
+@Test("临时复制按原因提示确认位置或结束组字，均说明 30 秒期限")
+@MainActor
+func temporaryClipboardInstructions() {
+    let composing = HUDPresentation(HUDState(phase: .delivered(.copiedToClipboard), copyReason: .finishComposing))
+    let changed = HUDPresentation(HUDState(phase: .delivered(.copiedToClipboard), copyReason: .confirmLocation))
+    let composingLabel = HUDView.accessibilityLabel(for: composing)
+    let changedLabel = HUDView.accessibilityLabel(for: changed)
+    #expect(composingLabel.contains("结束组字"))
+    #expect(changedLabel.contains("确认输入位置"))
+    #expect(composingLabel.contains("30 秒"))
+    #expect(changedLabel.contains("30 秒"))
+}

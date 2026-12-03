@@ -3,3 +3,9 @@
 
 PRODUCT_BUNDLE_IDENTIFIER = com.cyano.voicetyping.dev
 INFOPLIST_KEY_CFBundleDisplayName = Cyano Voice Typing
+
+// 裁掉 MLX 中未被本机识别使用的分布式套接字代码。
+DEAD_CODE_STRIPPING = YES
+
+// 正式包只签入显式声明的权限，避免开发证书加上调试附加权限。
+CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO

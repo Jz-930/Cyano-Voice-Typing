@@ -12,9 +12,12 @@ enum Strings {
     enum HUD {
         static var loading: String { String(localized: "加载中…", bundle: .module) }
         static func loading(percent: String) -> String { String(localized: "加载中 \(percent)%", bundle: .module) }
+        static var emptyResult: String { String(localized: "没有识别到文字", bundle: .module) }
         static var recognizing: String { String(localized: "正在识别…", bundle: .module) }
         static var copied: String { String(localized: "已复制", bundle: .module) }
-        static var copiedHint: String { String(localized: "，按 ⌘V 粘贴", bundle: .module) }
+        static var copiedHint: String { String(localized: "，请在 30 秒内按 ⌘V 粘贴", bundle: .module) }
+        static var copiedComposingHint: String { String(localized: "，请先结束组字，并在 30 秒内按 ⌘V 粘贴", bundle: .module) }
+        static var copiedTargetHint: String { String(localized: "，请先确认输入位置，并在 30 秒内按 ⌘V 粘贴", bundle: .module) }
         static var retry: String { String(localized: "重试", bundle: .module) }
         static var discard: String { String(localized: "丢弃这次录音", bundle: .module) }
 
@@ -58,7 +61,6 @@ enum Strings {
 
         static var start: String { String(localized: "开始听写", bundle: .module) }
         static var stop: String { String(localized: "结束听写", bundle: .module) }
-        static var copyLast: String { String(localized: "复制上一次结果", bundle: .module) }
         static var engines: String { String(localized: "识别引擎", bundle: .module) }
         static var microphones: String { String(localized: "麦克风", bundle: .module) }
         static var systemDefaultMicrophone: String { String(localized: "系统默认", bundle: .module) }
@@ -70,6 +72,7 @@ enum Strings {
     // MARK: 快捷键
 
     enum Hotkey {
+        static var fnSystemAction: String { String(localized: "fn（地球仪键）可能同时触发系统设置中为它指定的动作。", bundle: .module) }
         static var left: String { String(localized: "左", bundle: .module) }
         static var right: String { String(localized: "右", bundle: .module) }
         static var globeKey: String { String(localized: "fn（地球仪键）", bundle: .module) }
@@ -123,12 +126,16 @@ enum Strings {
         static var positionDock: String { String(localized: "固定在屏幕底部", bundle: .module) }
         static var positionDockNote: String { String(localized: "程序坞上方正中，不跟随光标", bundle: .module) }
         static var delivery: String { String(localized: "文字输入", bundle: .module) }
-        static var restoreClipboard: String { String(localized: "输入后恢复剪贴板", bundle: .module) }
-        static var restoreClipboardNote: String { String(localized: "文字经剪贴板粘贴到光标处，完成后把剪贴板换回原来的内容", bundle: .module) }
         static var startup: String { String(localized: "启动", bundle: .module) }
+        static var temporaryClipboardOnly: String { String(localized: "仅临时复制结果", bundle: .module) }
+        static var temporaryClipboardNote: String { String(localized: "需要手动粘贴。临时内容最多保留 30 秒。如果剪贴板未被再次改写，届时恢复原内容。", bundle: .module) }
+        static var resetData: String { String(localized: "清空本应用的全部数据", bundle: .module) }
+        static var resetDataNote: String { String(localized: "会取消当前听写，清空本应用保存的设置和词表，恢复默认值。", bundle: .module) }
+        static var cancel: String { String(localized: "取消", bundle: .module) }
+        static var checkInputLevel: String { String(localized: "检查输入电平", bundle: .module) }
+        static var microphonePrivacyNote: String { String(localized: "麦克风仅在听写或主动检查电平时开启。检查只显示音量。", bundle: .module) }
+        static var unavailableMicrophone: String { String(localized: "所选设备暂不可用", bundle: .module) }
         static var launchAtLogin: String { String(localized: "登录时打开", bundle: .module) }
-        static var preloadModel: String { String(localized: "启动后预先加载模型", bundle: .module) }
-        static var preloadModelNote: String { String(localized: "第一次按快捷键就能直接识别；闲置后仍按设定的时间释放内存", bundle: .module) }
 
         // 识别与输入
         static var engine: String { String(localized: "识别引擎", bundle: .module) }

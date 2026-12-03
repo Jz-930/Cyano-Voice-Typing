@@ -12,12 +12,6 @@ public struct OnboardingState: Equatable, Sendable {
         self.hotkeyInstruction = hotkeyInstruction
     }
 
-    /// 旧写法：带模型准备情况。模型随安装包自带，`model` 会被忽略。
-    @available(*, deprecated, message: "模型随安装包自带，引导里没有模型这一步（D25）。改用 init(permissions:hotkeyInstruction:)")
-    public init(permissions: [PermissionItem], model _: OnboardingModelStatus, hotkeyInstruction: String?) {
-        self.init(permissions: permissions, hotkeyInstruction: hotkeyInstruction)
-    }
-
     /// 必需的权限（麦克风、辅助功能）都给了才能继续。输入监控可选。
     public var canContinue: Bool {
         permissions.allSatisfy { !$0.kind.isRequired || $0.state == .granted }
@@ -26,25 +20,6 @@ public struct OnboardingState: Equatable, Sendable {
     /// 全部都给了（含可选项）。
     public var isComplete: Bool {
         permissions.allSatisfy { $0.state == .granted }
-    }
-}
-
-/// 不再使用：引导里没有模型这一步（D25）。留着只为 App 现有的代码能编译。
-@available(*, deprecated, message: "模型随安装包自带，引导里没有模型这一步（D25）")
-public struct OnboardingModelStatus: Equatable, Sendable {
-    public var name: String
-    public var phase: Phase
-
-    public enum Phase: Equatable, Sendable {
-        case waiting(totalBytes: Int64)
-        case preparing(doneBytes: Int64, totalBytes: Int64)
-        case ready
-        case failed
-    }
-
-    public init(name: String, phase: Phase) {
-        self.name = name
-        self.phase = phase
     }
 }
 
@@ -67,15 +42,7 @@ public struct OnboardingActions {
         self.finish = finish
     }
 
-    /// 旧写法：带"准备模型"回调。模型随安装包自带，`prepareModel` 会被忽略。
-    @available(*, deprecated, message: "模型随安装包自带，引导里没有模型这一步（D25）。去掉 prepareModel 参数")
-    public init(requestPermission: @escaping (PermissionKind) -> Void = { _ in },
-                prepareModel _: @escaping () -> Void,
-                later: @escaping () -> Void = {},
-                finish: @escaping () -> Void = {})
-    {
-        self.init(requestPermission: requestPermission, later: later, finish: finish)
-    }
+
 }
 
 /// 首次引导：一页列出要授权的权限，每项就地给出状态和按钮；必需项完成前"继续"不可点。

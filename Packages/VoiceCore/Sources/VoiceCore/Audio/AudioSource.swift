@@ -34,8 +34,6 @@ public enum AudioSourceError: Error, Sendable, Equatable {
     case deviceUnavailable(String)
     /// 录音中途设备断开或被占用。
     case interrupted(String)
-    /// 尚未实现。
-    case notImplemented
 }
 
 extension AudioSourceError: LocalizedError {
@@ -44,7 +42,6 @@ extension AudioSourceError: LocalizedError {
         case .permissionDenied: "没有麦克风权限"
         case let .deviceUnavailable(reason): "麦克风不可用：\(reason)"
         case let .interrupted(reason): "录音中断：\(reason)"
-        case .notImplemented: "麦克风采集尚未实现"
         }
     }
 }

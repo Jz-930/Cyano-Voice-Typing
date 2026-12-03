@@ -2,6 +2,7 @@ import Foundation
 import MLX
 import MLXNN
 import Qwen3ASR
+import SpeechVAD
 import VoiceCore
 
 /// 千问 Qwen3-ASR 识别引擎，只从本地模型目录加载，不联网。
@@ -15,11 +16,14 @@ public actor QwenSpeechEngine: SpeechEngine {
 
     public nonisolated let model: EngineModel
     private let directory: URL
+    private let vadDirectory: URL
     private let cacheLimitBytes: Int
     private let queue: DispatchSerialQueue
 
     public private(set) var state: EngineState = .unloaded
     private var recognizer: Qwen3ASRModel?
+    private var vad: SileroVADModel?
+    private var vadUnavailable = false
     private var loadTask: Task<Void, Error>?
     /// 每次开始加载或释放都加一，迟到的加载结果凭它识别并丢弃。
     private var generation = 0
@@ -35,6 +39,7 @@ public actor QwenSpeechEngine: SpeechEngine {
     public init(model: EngineModel, modelsRoot: URL, cacheLimitBytes: Int = defaultCacheLimitBytes) {
         self.model = model
         directory = model.directory(in: modelsRoot)
+        vadDirectory = modelsRoot.appending(path: SileroVADModel.defaultModelId, directoryHint: .isDirectory)
         self.cacheLimitBytes = cacheLimitBytes
         queue = DispatchSerialQueue(label: "com.cyano.voicetyping.engine.qwen", qos: .userInitiated)
     }
@@ -43,11 +48,12 @@ public actor QwenSpeechEngine: SpeechEngine {
     public nonisolated static func isInstalled(at directory: URL) -> Bool {
         let fm = FileManager.default
         func exists(_ name: String) -> Bool { fm.fileExists(atPath: directory.appending(path: name).path) }
-        let weights = exists("model.safetensors") || exists("model.safetensors.index.json")
-        return weights && exists("vocab.json") && exists("merges.txt") && exists("tokenizer_config.json")
+        return exists(QwenCheckpoint.weightsName) && exists("vocab.json")
+            && exists("merges.txt") && exists("tokenizer_config.json")
     }
 
     public func prepare(progress: @escaping @Sendable (Double) -> Void) async throws {
+        try Task.checkCancellation()
         if recognizer != nil { return }
         let task: Task<Void, Error>
         if let loadTask {
@@ -71,9 +77,10 @@ public actor QwenSpeechEngine: SpeechEngine {
                 throw EngineError.modelNotInstalled(path: directory.path)
             }
             try Task.checkCancellation()
+            try QwenCheckpoint.validate(model.id, in: directory)
             MLX.Memory.cacheLimit = cacheLimitBytes
-            let loaded = try await Qwen3ASRModel.fromPretrained(
-                modelId: model.id, cacheDir: directory, offlineMode: true
+            let loaded = try Qwen3ASRModel.fromLocalModel(
+                modelId: model.id, directory: directory
             ) { fraction, _ in progress(fraction) }
             // 依赖库加载后权重仍是惰性的（实测加载 0.45 秒、内存只涨 0.07 GiB），真正读盘落到第一次识别上。
             // 这里强制把权重算出来，让"就绪"名副其实。只实体化权重，不做推理预热（预热会抬高内存峰值，见 D106）。
@@ -101,25 +108,106 @@ public actor QwenSpeechEngine: SpeechEngine {
     }
 
     public func transcribe(_ request: TranscriptionRequest) async throws -> Transcription {
-        guard let recognizer else { throw EngineError.notReady }
+        guard recognizer != nil else { throw EngineError.notReady }
         guard !request.samples.isEmpty else { throw EngineError.emptyAudio }
         try Task.checkCancellation()
-        let options = QwenDecoding.options(for: request)
         let started = ContinuousClock.now
         let text: String
         do {
-            text = try recognizer.transcribeCheckingCancellation(
-                audio: request.samples, sampleRate: SpeechAudio.sampleRate, options: options)
+            let context = request.purpose == .preview ? request.previewContext : nil
+            let prefix = context?.snapshot() ?? .init()
+            let threshold = request.purpose == .preview ? SpeechChunker.previewLimit : SpeechChunker.finalThreshold
+            if request.samples.count - prefix.endSample > threshold {
+                text = try transcribeChunks(request, prefix: prefix, context: context)
+            } else {
+                let overlap = SpeechChunker.overlapSamples
+                let start = max(0, prefix.endSample - (prefix.overlapsNextChunk ? overlap : 0))
+                let tail = try decode(request, range: start..<request.samples.count)
+                text = SpeechChunker.joining(prefix.text, tail, overlapping: prefix.overlapsNextChunk)
+            }
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             throw EngineError.recognitionFailed(error.localizedDescription)
         }
         let elapsed = started.duration(to: .now)
-        return Transcription(text: text.trimmingCharacters(in: .whitespacesAndNewlines),
-                             audioDuration: request.audioDuration,
+        return Transcription(text: text, audioDuration: request.audioDuration,
                              processingDuration: Double(elapsed.components.seconds)
                                  + Double(elapsed.components.attoseconds) / 1e18)
+    }
+
+    private func transcribeChunks(_ request: TranscriptionRequest, prefix: PreviewTranscriptionContext.Prefix,
+                                  context: PreviewTranscriptionContext?) throws -> String {
+        let samples = request.samples
+        let preview = request.purpose == .preview
+        let quiet = SpeechChunker.quietPauses(in: samples[prefix.endSample...])
+        // 最终识别分析完整录音。预览在合法窗口找不到低电平停顿时才启动检测。
+        var vadPauses = preview ? nil : try speechPauses(in: samples[...])
+        var stable = prefix
+        let overlap = SpeechChunker.overlapSamples
+        let limit = preview ? SpeechChunker.previewLimit : 10 * SpeechAudio.sampleRate
+        while samples.count - stable.endSample > limit {
+            let boundary = try SpeechChunker.boundary(from: stable.endSample, through: samples.count, quiet: quiet,
+                                                       purpose: request.purpose) {
+                if let vadPauses { return vadPauses }
+                let detected = try speechPauses(in: samples[prefix.endSample...])
+                vadPauses = detected
+                return detected
+            }
+            let start = max(0, stable.endSample - (stable.overlapsNextChunk ? overlap : 0))
+            let text = try decode(request, range: start..<boundary.leftEnd)
+            stable.text = SpeechChunker.joining(stable.text, text, overlapping: stable.overlapsNextChunk)
+            stable.endSample = boundary.sample
+            stable.overlapsNextChunk = boundary.overlap
+        }
+        try Task.checkCancellation()
+        context?.advance(stable, after: prefix.endSample)
+        let start = max(0, stable.endSample - (stable.overlapsNextChunk ? overlap : 0))
+        let tail = try decode(request, range: start..<samples.count)
+        return SpeechChunker.joining(stable.text, tail, overlapping: stable.overlapsNextChunk)
+    }
+
+    private func speechPauses(in samples: ArraySlice<Float>) throws -> [Range<Int>] {
+        guard let detector = try loadVAD() else { return [] }
+        do {
+            return try detector.pauseRanges(in: samples)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // 检测器不可用时继续采用低电平停顿和重叠切分。
+            return []
+        }
+    }
+
+    private func decode(_ request: TranscriptionRequest, range: Range<Int>) throws -> String {
+        guard let recognizer else { throw EngineError.notReady }
+        try Task.checkCancellation()
+        let chunk = range.count == request.samples.count ? request.samples : Array(request.samples[range])
+        var options = request
+        options.samples = chunk
+        return try recognizer.transcribeCheckingCancellation(
+            audio: chunk, sampleRate: SpeechAudio.sampleRate, options: QwenDecoding.options(for: options)
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func loadVAD() throws -> SileroVADModel? {
+        if let vad { return vad }
+        guard !vadUnavailable else { return nil }
+        do {
+            let loaded = try SileroVADModel.fromLocalModel(directory: vadDirectory)
+            guard !Task.isCancelled else {
+                loaded.unload()
+                throw CancellationError()
+            }
+            vad = loaded
+            return loaded
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+            vadUnavailable = true
+            return nil
+        }
     }
 
     public func unload() {
@@ -128,6 +216,9 @@ public actor QwenSpeechEngine: SpeechEngine {
         loadTask = nil
         recognizer?.unload()
         recognizer = nil
+        vad?.unload()
+        vad = nil
+        vadUnavailable = false
         MLX.Memory.clearCache()
         state = .unloaded
     }

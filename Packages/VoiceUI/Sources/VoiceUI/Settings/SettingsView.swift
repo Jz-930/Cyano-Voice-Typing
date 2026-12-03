@@ -41,7 +41,7 @@ public struct SettingsView: View {
         } detail: {
             Group {
                 switch page ?? .recognition {
-                case .general: GeneralPage(values: $values)
+                case .general: GeneralPage(values: $values, status: status, actions: actions)
                 case .recognition: RecognitionPage(values: $values, status: status, actions: actions)
                 case .text: TextPage(text: $values.text)
                 case .permissions: PermissionsPage(status: status, actions: actions)
@@ -93,6 +93,9 @@ private struct SidebarRow: View {
 
 private struct GeneralPage: View {
     @Binding var values: SettingsValues
+    let status: SettingsStatus
+    let actions: SettingsActions
+    @State private var confirmingReset = false
 
     var body: some View {
         Form {
@@ -113,16 +116,25 @@ private struct GeneralPage: View {
                 }
             }
             Section(Strings.Settings.delivery) {
-                Toggle(isOn: $values.restoreClipboard) {
-                    TitledNote(title: Strings.Settings.restoreClipboard, note: Strings.Settings.restoreClipboardNote)
+                Toggle(isOn: $values.temporaryClipboardOnly) {
+                    TitledNote(title: Strings.Settings.temporaryClipboardOnly, note: Strings.Settings.temporaryClipboardNote)
                 }
             }
             Section(Strings.Settings.startup) {
                 Toggle(Strings.Settings.launchAtLogin, isOn: $values.launchAtLogin)
-                Toggle(isOn: $values.preloadModel) {
-                    TitledNote(title: Strings.Settings.preloadModel, note: Strings.Settings.preloadModelNote)
-                }
+                    .disabled(status.loginItemBusy)
+                if let issue = status.loginItemIssue { HotkeyProblemRow(text: issue) }
             }
+            Section {
+                Button(Strings.Settings.resetData, role: .destructive) { confirmingReset = true }
+                if let issue = status.resetIssue { HotkeyProblemRow(text: issue) }
+            }
+        }
+        .confirmationDialog(Strings.Settings.resetData, isPresented: $confirmingReset) {
+            Button(Strings.Settings.resetData, role: .destructive, action: actions.resetData)
+            Button(Strings.Settings.cancel, role: .cancel) {}
+        } message: {
+            Text(Strings.Settings.resetDataNote)
         }
     }
 }
@@ -140,7 +152,7 @@ private struct RecognitionPage: View {
         Form {
             Section(Strings.Settings.engine) {
                 ForEach(status.engines) { engine in
-                    EngineRow(engine: engine, isSelected: values.selectedEngineID == engine.id, actions: actions) {
+                    EngineRow(engine: engine, isSelected: values.selectedEngineID == engine.id) {
                         values.selectedEngineID = engine.id
                     }
                 }
@@ -156,17 +168,22 @@ private struct RecognitionPage: View {
                 Picker(Strings.Settings.inputDevice, selection: $values.microphoneID) {
                     Text(Strings.Settings.systemDefault(status.systemDefaultMicrophoneName)).tag(String?.none)
                     ForEach(status.microphones) { Text($0.name).tag(String?.some($0.id)) }
+                    if let selected = values.microphoneID, !status.microphones.contains(where: { $0.id == selected }) {
+                        Text(Strings.Settings.unavailableMicrophone).tag(String?.some(selected))
+                    }
                 }
                 LabeledContent(Strings.Settings.inputLevel) { LevelMeter(level: status.inputLevel) }
+                Toggle(Strings.Settings.checkInputLevel,
+                       isOn: Binding(get: { status.inputMeterEnabled }, set: actions.setInputMeter))
+                if let issue = status.inputTestIssue { HotkeyProblemRow(text: issue) }
             } header: {
                 Text(Strings.Settings.microphone)
             } footer: {
-                Text(Strings.Settings.privacyNote).font(Typography.caption).foregroundStyle(Palette.ink3)
+                Text(Strings.Settings.microphonePrivacyNote).font(Typography.caption).foregroundStyle(Palette.ink3)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .onAppear { actions.setLevelMonitoring(true) }
-        .onDisappear { actions.setLevelMonitoring(false) }
+        .onDisappear { actions.setInputMeter(false) }
     }
 
     private var hotkeySection: some View {
@@ -187,6 +204,10 @@ private struct RecognitionPage: View {
             ForEach(HotkeyDisplay.problems(settings: values.hotkeys, issue: status.hotkeyIssue), id: \.self) { problem in
                 HotkeyProblemRow(text: problem)
             }
+            if (values.hotkeys.multiTap.isEnabled && values.hotkeys.multiTap.key == .function)
+                || (values.hotkeys.hold.isEnabled && values.hotkeys.hold.key == .function) {
+                Text(Strings.Hotkey.fnSystemAction).font(Typography.caption).foregroundStyle(Palette.ink2)
+            }
             Picker(Strings.Settings.triggerMode, selection: $mode) {
                 ForEach(HotkeyTriggerMode.allCases) { Text($0.title).tag($0) }
             }
@@ -205,7 +226,7 @@ private struct RecognitionPage: View {
             case .combo:
                 Toggle(Strings.Settings.enabled, isOn: $values.hotkeys.combo.isEnabled)
                 LabeledContent {
-                    ComboRecorder(combo: $values.hotkeys.combo)
+                    ComboRecorder(combo: $values.hotkeys.combo, setCapture: actions.setShortcutCapture)
                 } label: {
                     TitledNote(title: Strings.Settings.combo, note: Strings.Hotkey.recorderIdle)
                 }
@@ -266,7 +287,6 @@ private struct HotkeyProblemRow: View {
 private struct EngineRow: View {
     let engine: EngineOption
     let isSelected: Bool
-    let actions: SettingsActions
     let select: () -> Void
 
     var body: some View {
@@ -551,7 +571,9 @@ private struct NoticeBlock: View {
             if let source = notice.source {
                 Text(source).font(.system(size: 12)).foregroundStyle(Palette.ink2)
             }
-            Text(Strings.Settings.license(notice.license)).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+            if !notice.license.isEmpty {
+                Text(Strings.Settings.license(notice.license)).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+            }
             if let text = notice.text {
                 Text(text)
                     .font(.system(size: 11, design: .monospaced))

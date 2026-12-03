@@ -16,7 +16,7 @@ actor RecordingDelivery: TextDelivering {
     func deliver(_ text: String) async throws -> DeliveryMethod {
         if failures > 0 {
             failures -= 1
-            throw EngineError.recognitionFailed("模拟送达失败")
+            throw EngineError.recognitionFailed(text)
         }
         texts.append(text)
         return method
@@ -55,9 +55,10 @@ struct RecordingSessionControllerTests {
     static func makeRig(engine: SimulatedSpeechEngine = SimulatedSpeechEngine(loadDelay: .milliseconds(50)),
                         source: ScriptedAudioSource = ScriptedAudioSource(chunkDuration: 0.05),
                         delivery: RecordingDelivery = RecordingDelivery(),
-                        settings: VoiceSettings = fastSettings()) -> (Rig, EventLog) {
+                        settings: VoiceSettings = fastSettings(),
+                        retryRetention: Duration = .seconds(60)) -> (Rig, EventLog) {
         let controller = RecordingSessionController(engine: engine, audioSource: source, delivery: delivery,
-                                                    settings: settings)
+                                                    settings: settings, retryRetention: retryRetention)
         let log = EventLog()
         controller.onEvent = { log.events.append($0) }
         return (Rig(engine: engine, source: source, delivery: delivery, controller: controller), log)
@@ -80,8 +81,8 @@ struct RecordingSessionControllerTests {
         let texts = await rig.delivery.texts
         #expect(texts.count == 1)
         #expect(texts.first?.isEmpty == false)
-        #expect(log.events == [.delivered(texts.first ?? "", .inserted)])
-        #expect(controller.lastDeliveredText == texts.first)
+        #expect(log.events == [.delivered(.inserted)])
+        #expect(controller.previewText.isEmpty)
         let requests = await rig.engine.requests
         #expect(requests.contains(.preview))
         #expect(requests.last == .final)
@@ -195,7 +196,10 @@ struct RecordingSessionControllerTests {
         await waitUntil(3, "进入失败") { if case .failed = controller.phase { true } else { false } }
         guard case let .failed(failure) = controller.phase else { return }
         #expect(failure.kind == .delivery)
+        #expect(failure.message == "文字送达失败")
+        #expect(controller.previewText.isEmpty)
         let finalsBefore = await rig.engine.requests.filter { $0 == .final }.count
+        controller.retry()
         controller.retry()
         await waitUntil(3, "重试后回到空闲") { controller.phase == .idle }
         #expect(await rig.delivery.texts.count == 1)
@@ -211,7 +215,7 @@ struct RecordingSessionControllerTests {
         await waitUntil(3, "回到空闲") { controller.phase == .idle }
         let text = await rig.delivery.texts.first ?? ""
         #expect(!text.isEmpty)
-        #expect(log.events == [.delivered(text, .copiedToClipboard)])
+        #expect(log.events == [.delivered(.copiedToClipboard)])
     }
 
     @Test func 后处理对预览和最终结果一致生效() async {
@@ -238,6 +242,60 @@ struct RecordingSessionControllerTests {
         #expect(controller.engineState == .ready)
         await waitUntil(3, "引擎被释放") { controller.engineState == .unloaded }
         #expect(await rig.engine.state == .unloaded)
+    }
+
+    @Test func 重试期限到时丢弃录音或文字() async {
+        for deliveryFails in [false, true] {
+            let engine = SimulatedSpeechEngine(loadDelay: .milliseconds(10))
+            if !deliveryFails { await engine.failNextRecognitions(1) }
+            var settings = Self.fastSettings()
+            settings.session.previewEnabled = false
+            let (rig, log) = Self.makeRig(engine: engine, delivery: RecordingDelivery(failures: deliveryFails ? 1 : 0),
+                                          settings: settings, retryRetention: .milliseconds(150))
+            let controller = rig.controller
+            controller.start()
+            await waitUntil(3, "已有录音") { controller.recordedDuration > 0 }
+            controller.stop()
+            await waitUntil(3, "重试已过期") { log.events.count == 2 }
+            guard case let .failed(failure) = controller.phase else {
+                Issue.record("到期后应留在失败态")
+                continue
+            }
+            #expect(!failure.canRetry)
+            #expect(controller.recordedDuration == 0)
+            #expect(controller.previewText.isEmpty)
+            controller.retry()
+            #expect(controller.phase == .failed(failure))
+            #expect(await rig.delivery.texts.isEmpty)
+        }
+    }
+
+    @Test func 退出立即清理并隔离迟到结果() async {
+        let (rig, log) = Self.makeRig()
+        let controller = rig.controller
+        controller.start()
+        await waitUntil(3, "已录音并预览") { controller.recordedDuration > 0 && !controller.previewText.isEmpty }
+        controller.stop()
+        controller.shutdown()
+        controller.shutdown()
+        #expect(controller.phase == .idle)
+        #expect(controller.previewText.isEmpty)
+        #expect(controller.recordedDuration == 0)
+        #expect(controller.audioLevel == 0)
+        controller.start()
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(controller.phase == .idle)
+        #expect(log.events.isEmpty)
+        #expect(await rig.delivery.texts.isEmpty)
+    }
+
+    @Test func 同一轮取消后马上开始仍能录音() async {
+        let (rig, _) = Self.makeRig()
+        rig.controller.start()
+        #expect(rig.controller.cancel())
+        rig.controller.start()
+        await waitUntil(3, "第二次启动录到音频") { rig.controller.recordedDuration > 0 }
+        #expect(rig.controller.cancel())
     }
 
     @Test func 空闲时取消无效() {

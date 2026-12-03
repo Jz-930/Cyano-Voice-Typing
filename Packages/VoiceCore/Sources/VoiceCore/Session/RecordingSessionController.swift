@@ -25,8 +25,6 @@ public final class RecordingSessionController {
     public private(set) var audioLevel: Float = 0
     /// 本次会话已录的时长（秒），含尾音。下一次 `start()` 前保持不变。
     public private(set) var recordedDuration: TimeInterval = 0
-    /// 最近一次送达的文字。
-    public private(set) var lastDeliveredText: String?
 
     /// 会话结束时的回调。
     @ObservationIgnored public var onEvent: (@MainActor (SessionEvent) -> Void)?
@@ -45,6 +43,8 @@ public final class RecordingSessionController {
     @ObservationIgnored private let delivery: any TextDelivering
     @ObservationIgnored private var processor: any TextPostProcessing
     @ObservationIgnored private let fixedProcessor: Bool
+    @ObservationIgnored private let retryRetention: Duration
+    @ObservationIgnored private var isShutDown = false
 
     /// 会话代次。开始、取消、重试都加一，迟到的回调凭它丢弃。
     @ObservationIgnored private var generation = 0
@@ -56,19 +56,22 @@ public final class RecordingSessionController {
     @ObservationIgnored private var finishTask: Task<Void, Never>?
     @ObservationIgnored private var engineTask: Task<Void, Never>?
     @ObservationIgnored private var idleTask: Task<Void, Never>?
+    @ObservationIgnored private var retryExpiryTask: Task<Void, Never>?
     /// 音频来源的开关操作串成一条链，保证"取消后马上开始"时旧的 stop 不会关掉新的录音。
     @ObservationIgnored private var lastSourceOperation: Task<Void, Never>?
 
     /// - Parameters:
     ///   - postProcessor: 不传时按 `settings.textProcessing` 用默认后处理，设置变化时跟着变；传了就固定用它。
     public init(engine: any SpeechEngine, audioSource: any AudioSource, delivery: any TextDelivering,
-                settings: VoiceSettings = .default, postProcessor: (any TextPostProcessing)? = nil) {
+                settings: VoiceSettings = .default, postProcessor: (any TextPostProcessing)? = nil,
+                retryRetention: Duration = .seconds(60)) {
         self.engine = engine
         self.audioSource = audioSource
         self.delivery = delivery
         self.settings = settings
         processor = postProcessor ?? TextPostProcessor(settings: settings.textProcessing)
         fixedProcessor = postProcessor != nil
+        self.retryRetention = retryRetention
     }
 
     // MARK: 操作
@@ -80,6 +83,7 @@ public final class RecordingSessionController {
 
     /// 开始录音。只在空闲或失败状态下有效。
     public func start() {
+        guard !isShutDown else { return }
         switch phase {
         case .idle, .failed: break
         default: return
@@ -91,8 +95,8 @@ public final class RecordingSessionController {
         idleTask = nil
         phase = .recording
         prepareEngine()
-        let pendingSourceOperation = lastSourceOperation
-        captureTask = Task { await self.capture(generation: current, after: pendingSourceOperation) }
+        let sourceStart = startSource(generation: current)
+        captureTask = Task { await self.capture(generation: current, starting: sourceStart) }
         if settings.session.previewEnabled {
             previewTask = Task { await self.previewLoop(generation: current) }
         }
@@ -125,7 +129,10 @@ public final class RecordingSessionController {
         guard case let .failed(failure) = phase, failure.canRetry else { return }
         generation += 1
         let current = generation
+        clearRetryExpiry()
+        phase = pendingText == nil ? .transcribing : .delivering
         finishTask = Task {
+            guard self.generation == current else { return }
             if let text = self.pendingText {
                 await self.deliver(text, generation: current)
             } else {
@@ -134,9 +141,23 @@ public final class RecordingSessionController {
         }
     }
 
+    /// 应用退出时同步丢弃会话内容；关闭设备在音频来源上异步完成。
+    public func shutdown() {
+        guard !isShutDown else { return }
+        isShutDown = true
+        generation += 1
+        stopAllTasks()
+        stopSource()
+        engineTask?.cancel()
+        idleTask?.cancel()
+        resetSessionData()
+        phase = .idle
+        onEvent = nil
+    }
+
     /// 在后台准备引擎（可提前调用，比如应用启动或快捷键按下时）。重复调用无副作用。
     public func prepareEngine() {
-        guard engineTask == nil else { return }
+        guard !isShutDown, engineTask == nil else { return }
         let engine = engine
         engineTask = Task {
             if await engine.state != .ready { self.engineState = .loading }
@@ -165,20 +186,19 @@ public final class RecordingSessionController {
 
     // MARK: 流程
 
-    private func capture(generation current: Int, after pending: Task<Void, Never>?) async {
-        await pending?.value
+    private func capture(generation current: Int,
+                         starting startup: Task<AsyncThrowingStream<AudioChunk, Error>, Error>) async {
         let stream: AsyncThrowingStream<AudioChunk, Error>
         do {
-            stream = try await audioSource.start()
+            stream = try await startup.value
         } catch {
             guard generation == current else { return }
-            fail(.init(kind: .audioStart, message: error.localizedDescription, canRetry: false))
+            let message = (error as? AudioSourceError) == .permissionDenied
+                ? "没有麦克风权限" : "麦克风不可用"
+            fail(.init(kind: .audioStart, message: message, canRetry: false))
             return
         }
-        guard generation == current else {
-            stopSource()
-            return
-        }
+        guard generation == current else { return }
         do {
             for try await chunk in stream {
                 guard generation == current else { return }
@@ -188,9 +208,8 @@ public final class RecordingSessionController {
             }
         } catch {
             guard generation == current else { return }
-            // 收尾音阶段断开：已有的录音照常出结果。录音阶段断开：保留录音，等用户重试。
-            if phase == .recording {
-                fail(.init(kind: .audioInterrupted, message: error.localizedDescription, canRetry: !audio.isEmpty))
+            if phase == .recording || phase == .finishing {
+                fail(.init(kind: .audioInterrupted, message: "录音中断", canRetry: !audio.isEmpty))
             }
         }
         audioLevel = 0
@@ -202,6 +221,7 @@ public final class RecordingSessionController {
             guard !Task.isCancelled, generation == current, phase == .recording else { return }
             guard recordedDuration >= settings.session.minimumPreviewAudio,
                   await engine.state == .ready else { continue }
+            guard !Task.isCancelled, generation == current, phase == .recording else { return }
             let request = TranscriptionRequest(samples: audio, language: settings.language,
                                                vocabulary: settings.vocabulary, purpose: .preview)
             do {
@@ -219,13 +239,14 @@ public final class RecordingSessionController {
 
     private func finish(generation current: Int) async {
         try? await Task.sleep(for: .seconds(settings.session.tailDuration))
-        guard generation == current else { return }
+        guard !Task.isCancelled, generation == current, phase == .finishing else { return }
         previewTask?.cancel()
         previewTask = nil
+        let capture = captureTask
         await stopSource().value
-        await captureTask?.value
+        await capture?.value
+        guard !Task.isCancelled, generation == current, phase == .finishing else { return }
         captureTask = nil
-        guard generation == current, phase == .finishing else { return }
         await recognizeAndDeliver(generation: current)
     }
 
@@ -237,10 +258,13 @@ public final class RecordingSessionController {
             return
         }
         do {
-            if await engine.state != .ready { engineState = .loading }
-            try await engine.prepare()
-            engineState = await engine.state
+            let before = await engine.state
             guard generation == current else { return }
+            if before != .ready { engineState = .loading }
+            try await engine.prepare()
+            let after = await engine.state
+            guard generation == current else { return }
+            engineState = after
             let result = try await engine.transcribe(
                 TranscriptionRequest(samples: samples, language: settings.language,
                                      vocabulary: settings.vocabulary, purpose: .final))
@@ -249,13 +273,15 @@ public final class RecordingSessionController {
         } catch is CancellationError {
             return
         } catch {
+            let state = await engine.state
             guard generation == current else { return }
-            engineState = await engine.state
+            engineState = state
             let kind: SessionFailure.Kind = switch error as? EngineError {
             case .loadFailed, .modelNotInstalled: .engineLoad
             default: .recognition
             }
-            fail(.init(kind: kind, message: error.localizedDescription, canRetry: true))
+            let message = kind == .engineLoad ? "识别模型加载失败" : "识别失败"
+            fail(.init(kind: kind, message: message, canRetry: true))
         }
     }
 
@@ -264,25 +290,44 @@ public final class RecordingSessionController {
             endSession(.emptyResult)
             return
         }
+        audio = []
+        previewText = ""
+        pendingText = nil
         phase = .delivering
-        pendingText = text
         do {
             let method = try await delivery.deliver(text)
             guard generation == current else { return }
-            lastDeliveredText = text
-            endSession(.delivered(text, method))
+            endSession(.delivered(method))
         } catch {
             guard generation == current else { return }
-            fail(.init(kind: .delivery, message: error.localizedDescription, canRetry: true))
+            pendingText = text
+            fail(.init(kind: .delivery, message: "文字送达失败", canRetry: true))
         }
     }
 
     // MARK: 工具
 
     private func fail(_ failure: SessionFailure) {
-        previewTask?.cancel()
-        previewTask = nil
+        stopAllTasks()
         stopSource()
+        previewText = ""
+        audioLevel = 0
+        if failure.canRetry {
+            let current = generation
+            retryExpiryTask = Task { [weak self] in
+                guard let retention = self?.retryRetention else { return }
+                try? await Task.sleep(for: retention)
+                guard !Task.isCancelled, let self, self.generation == current,
+                      self.phase == .failed(failure) else { return }
+                self.resetSessionData()
+                var expired = failure
+                expired.canRetry = false
+                self.phase = .failed(expired)
+                self.onEvent?(.failed(expired))
+            }
+        } else {
+            resetSessionData()
+        }
         phase = .failed(failure)
         onEvent?(.failed(failure))
     }
@@ -291,17 +336,25 @@ public final class RecordingSessionController {
         audio = []
         pendingText = nil
         previewText = ""
+        clearRetryExpiry()
+        finishTask = nil
         phase = .idle
-        onEvent?(event)
         scheduleIdleUnload()
+        onEvent?(event)
     }
 
     private func resetSessionData() {
+        clearRetryExpiry()
         audio = []
         pendingText = nil
         previewText = ""
         audioLevel = 0
         recordedDuration = 0
+    }
+
+    private func clearRetryExpiry() {
+        retryExpiryTask?.cancel()
+        retryExpiryTask = nil
     }
 
     private func stopAllTasks() {
@@ -311,6 +364,17 @@ public final class RecordingSessionController {
         captureTask = nil
         previewTask = nil
         finishTask = nil
+    }
+
+    private func startSource(generation current: Int) -> Task<AsyncThrowingStream<AudioChunk, Error>, Error> {
+        let previous = lastSourceOperation
+        let startup = Task {
+            await previous?.value
+            guard generation == current else { throw CancellationError() }
+            return try await audioSource.start()
+        }
+        lastSourceOperation = Task { _ = try? await startup.value }
+        return startup
     }
 
     @discardableResult

@@ -43,3 +43,6 @@ dist/
 
 # xcodegen 生成的工程（由 project.yml 生成，不入库）
 *.xcodeproj/
+
+# 测试覆盖率的中间文件
+*.profraw

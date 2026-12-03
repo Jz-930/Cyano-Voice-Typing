@@ -9,14 +9,13 @@ let package = Package(
     products: [.library(name: "VoiceEngines", targets: ["VoiceEngines"])],
     dependencies: [
         .package(path: "../VoiceCore"),
-        .package(url: "https://github.com/soniqo/speech-swift",
-                 revision: "acc12681e84cbeab885130fab740a8e3db95a5f1"),
+        .package(path: "../SpeechSwiftOffline"),
         .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.31.6"),
     ],
     targets: [
         .target(name: "VoiceEngines", dependencies: [
             "VoiceCore",
-            .product(name: "Qwen3ASR", package: "speech-swift"),
+            .product(name: "Qwen3ASR", package: "SpeechSwiftOffline"),
             .product(name: "MLX", package: "mlx-swift"),
             .product(name: "MLXNN", package: "mlx-swift"),
         ]),

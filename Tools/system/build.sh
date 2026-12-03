@@ -11,5 +11,9 @@ xcodebuild -project CyanoVoiceTyping.xcodeproj -scheme CyanoVoiceTyping -configu
   -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData build > build/app-build.log 2>&1
 code=$?
 grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" build/app-build.log | grep -v "appintentsmetadataprocessor" | sort -u | tail -30
-[ $code -eq 0 ] && echo "$ROOT/build/DerivedData/Build/Products/$CONFIG/CyanoVoiceTyping.app"
-exit $code
+[ $code -eq 0 ] || exit $code
+app="$ROOT/build/DerivedData/Build/Products/$CONFIG/CyanoVoiceTyping.app"
+if [[ "$CONFIG" == Release ]]; then
+  "$ROOT/Tools/offline/audit-release.sh" "$app" || exit $?
+fi
+echo "$app"

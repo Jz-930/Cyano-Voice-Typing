@@ -72,8 +72,8 @@ public actor QwenSpeechEngine: SpeechEngine {
             }
             try Task.checkCancellation()
             MLX.Memory.cacheLimit = cacheLimitBytes
-            let loaded = try await Qwen3ASRModel.fromPretrained(
-                modelId: model.id, cacheDir: directory, offlineMode: true
+            let loaded = try Qwen3ASRModel.fromLocalModel(
+                modelId: model.id, directory: directory
             ) { fraction, _ in progress(fraction) }
             // 依赖库加载后权重仍是惰性的（实测加载 0.45 秒、内存只涨 0.07 GiB），真正读盘落到第一次识别上。
             // 这里强制把权重算出来，让"就绪"名副其实。只实体化权重，不做推理预热（预热会抬高内存峰值，见 D106）。

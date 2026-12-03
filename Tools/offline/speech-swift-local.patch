@@ -1,0 +1,488 @@
+--- a/Sources/Qwen3ASR/Qwen3ASR.swift
++++ b/Sources/Qwen3ASR/Qwen3ASR.swift
+@@ -1,3 +1,4 @@
++// Cyano 修改版，仅保留本地模型加载与推理。
+ import Foundation
+ import MLXCommon
+ import MLX
+@@ -1169,22 +1170,6 @@
+     }
+ }
+
+-// MARK: - Backward Compatibility (delegates to HuggingFaceDownloader)
+-
+-public extension Qwen3ASRModel {
+-    static func sanitizedCacheKey(for modelId: String) -> String {
+-        HuggingFaceDownloader.sanitizedCacheKey(for: modelId)
+-    }
+-
+-    static func validatedRemoteFileName(_ file: String) throws -> String {
+-        try HuggingFaceDownloader.validatedRemoteFileName(file)
+-    }
+-
+-    static func validatedLocalPath(directory: URL, fileName: String) throws -> URL {
+-        try HuggingFaceDownloader.validatedLocalPath(directory: directory, fileName: fileName)
+-    }
+-}
+-
+ // MARK: - Model Size Detection
+
+ /// Supported ASR model sizes
+@@ -1331,24 +1316,22 @@
+ // MARK: - Model Loading
+
+ public extension Qwen3ASRModel {
+-    /// Load model from HuggingFace hub with automatic weight downloading
+-    static func fromPretrained(
+-        modelId: String = "aufklarer/Qwen3-ASR-0.6B-MLX-4bit",
+-        cacheDir: URL? = nil,
+-        offlineMode: Bool = false,
+-        downloadOptions: DownloadOptions = .init(),
++    /// 从本地目录读取模型。模型标识用于确定模型大小和量化位宽。
++    static func fromLocalModel(
++        modelId: String,
++        directory: URL,
+         progressHandler: ((Double, String) -> Void)? = nil
+-    ) async throws -> Qwen3ASRModel {
+-        progressHandler?(0.0, "Downloading model...")
++    ) throws -> Qwen3ASRModel {
++        guard directory.isFileURL else {
++            throw AudioModelError.invalidConfiguration(model: modelId, reason: "模型目录需要本地文件 URL")
++        }
++        progressHandler?(0, "读取本地模型")
+
+         // Auto-detect model size and quantization bits from model ID
+         let modelSize = ASRModelSize.detect(from: modelId)
+         let detectedBits = ASRModelSize.detectBits(from: modelId)
+
+-        // Bug 4b: soft RAM warning for the 1.7B variant. Emit BEFORE the
+-        // download so users see it on the first byte, not after a 1.7 GB
+-        // transfer. Routed to stderr to keep stdout clean for NDJSON-IPC
+-        // consumers (speech-studio sidecar).
++        // 读取大模型前沿用上游的内存提示。
+         if modelSize == .large {
+             let physical = ProcessInfo.processInfo.physicalMemory
+             if Qwen3ASRMemory.shouldWarnForLarge(physicalMemoryBytes: physical) {
+@@ -1359,22 +1342,6 @@
+         // Bug 4f: pre-load memory snapshot for telemetry. Cheap to call;
+         // gives us a baseline to compare against the post-load snapshot.
+         let memBeforeLoad = MLX.Memory.snapshot()
+-
+-        // Get cache directory
+-        let cacheDir = try cacheDir ?? HuggingFaceDownloader.getCacheDirectory(for: modelId)
+-
+-        // Download weights and tokenizer files (skips files that already exist on disk)
+-        // Download is the slowest part — give it 0-80% of progress
+-        try await HuggingFaceDownloader.downloadWeights(
+-            modelId: modelId,
+-            to: cacheDir,
+-            additionalFiles: ["vocab.json", "merges.txt", "tokenizer_config.json"],
+-            offlineMode: offlineMode,
+-            downloadOptions: downloadOptions,
+-            progressHandler: { progress in
+-                progressHandler?(progress * 0.8, "Downloading weights...")
+-            }
+-        )
+
+         progressHandler?(0.80, "Loading tokenizer...")
+
+@@ -1386,25 +1353,22 @@
+             )
+         }
+
+-        // Load tokenizer from vocab.json
+-        let vocabPath = cacheDir.appendingPathComponent("vocab.json")
+-        if FileManager.default.fileExists(atPath: vocabPath.path) {
+-            let tokenizer = Qwen3Tokenizer()
+-            try tokenizer.load(from: vocabPath)
+-            model.setTokenizer(tokenizer)
+-        }
++        let vocabPath = directory.appendingPathComponent("vocab.json")
++        let tokenizer = Qwen3Tokenizer()
++        try tokenizer.load(from: vocabPath)
++        model.setTokenizer(tokenizer)
+
+         progressHandler?(0.85, "Loading audio encoder weights...")
+
+         // Load audio encoder weights
+-        try WeightLoader.loadWeights(into: model.audioEncoder, from: cacheDir)
++        try WeightLoader.loadWeights(into: model.audioEncoder, from: directory)
+
+         progressHandler?(0.92, "Loading text decoder weights...")
+
+         // Initialize and load text decoder
+         model.initializeTextDecoder()
+         if let textDecoder = model.textDecoder {
+-            try WeightLoader.loadTextDecoderWeights(into: textDecoder, from: cacheDir)
++            try WeightLoader.loadTextDecoderWeights(into: textDecoder, from: directory)
+         }
+
+         MetalBudget.pinMemory()
+--- a/Sources/Qwen3ASR/WeightLoading.swift
++++ b/Sources/Qwen3ASR/WeightLoading.swift
+@@ -1,3 +1,4 @@
++// Cyano 修改版，仅保留本地模型加载与推理。
+ import Foundation
+ import MLXCommon
+ import MLX
+@@ -39,8 +40,7 @@
+             let audioTowerWeights = stripPrefix(raw, prefix: "audio_tower.")
+             if audioTowerWeights.isEmpty { continue }
+             applyAudioEncoderComponents(
+-                to: audioEncoder, weights: audioTowerWeights,
+-                transposeConv2dPyTorch: false)
++                to: audioEncoder, weights: audioTowerWeights)
+             appliedTotal += audioTowerWeights.count
+             // `raw` and `audioTowerWeights` go out of scope here; their
+             // MLXArray references release once each call to
+@@ -67,112 +67,51 @@
+         print("Applied weights to text decoder (\(textModel.layers.count) layers, \(appliedTotal) tensors)")
+     }
+
+-    // MARK: - Forced Aligner Weight Loading
+-
+-    /// Load weights for the forced aligner model. Per-shard streaming.
+-    ///
+-    /// Weight key structure (under optional `thinker.` prefix):
+-    ///   - `audio_tower.*` → audio encoder
+-    ///   - `model.*` → text decoder (quantized or float)
+-    ///   - `lm_head.*` → classify head (Linear, NOT quantized)
+-    public static func loadForcedAlignerWeights(
+-        into model: Qwen3ForcedAligner,
+-        from directory: URL
+-    ) throws {
+-        let files = try safetensorFiles(in: directory)
+-
+-        var audioApplied = 0
+-        var textApplied = 0
+-        var headApplied = 0
+-
+-        for file in files {
+-            print("Loading: \(file.lastPathComponent)")
+-            let raw = try loadSafetensors(url: file)
+-
+-            // Strip `thinker.` if present so downstream prefix-strip logic
+-            // sees a uniform key space.
+-            let normalized = stripPrefix(raw, prefix: "thinker.", keepUnprefixed: true)
+-
+-            let audioTowerWeights = stripPrefix(normalized, prefix: "audio_tower.")
+-            if !audioTowerWeights.isEmpty {
+-                applyAudioEncoderComponents(
+-                    to: model.audioEncoder, weights: audioTowerWeights,
+-                    transposeConv2dPyTorch: true)
+-                audioApplied += audioTowerWeights.count
+-            }
+-
+-            let textWeights = stripPrefix(normalized, prefix: "model.")
+-            if !textWeights.isEmpty {
+-                if let quantized = model.textDecoder as? QuantizedTextModel {
+-                    applyQuantizedTextDecoderComponents(to: quantized, weights: textWeights)
+-                } else if let floatModel = model.textDecoder as? FloatTextModel {
+-                    applyFloatTextDecoderComponents(to: floatModel, weights: textWeights)
+-                }
+-                textApplied += textWeights.count
+-            }
+-
+-            let classifyWeights = filterPrefix(normalized, keepingPrefix: "lm_head.")
+-            if !classifyWeights.isEmpty {
+-                CommonWeightLoader.applyLinearWeights(
+-                    to: model.classifyHead, prefix: "lm_head", from: classifyWeights)
+-                headApplied += classifyWeights.count
+-            }
+-        }
+-
+-        print("Audio tower: \(audioApplied), Text decoder: \(textApplied), Classify head: \(headApplied)")
+-        print("Applied audio encoder weights (\(model.audioEncoder.layers.count) layers)")
+-        if let quantized = model.textDecoder as? QuantizedTextModel {
+-            print("Applied quantized text decoder weights (\(quantized.layers.count) layers)")
+-        } else if let floatModel = model.textDecoder as? FloatTextModel {
+-            print("Applied float text decoder weights (\(floatModel.layers.count) layers)")
+-        }
+-        print("Applied classify head weights")
+-    }
+-
+     // MARK: - Shard discovery + prefix filter helpers
+
+     private static func safetensorFiles(in directory: URL) throws -> [URL] {
+         let fileManager = FileManager.default
+         let contents = try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+         let files = contents.filter { $0.pathExtension == "safetensors" }
+-        guard !files.isEmpty else {
++        let index = directory.appendingPathComponent("model.safetensors.index.json")
++        let selected: [URL]
++        if fileManager.fileExists(atPath: index.path) {
++            let manifest = try JSONDecoder().decode(ShardIndex.self, from: Data(contentsOf: index))
++            let required = Set(manifest.weightMap.values)
++            selected = files.filter { required.contains($0.lastPathComponent) }
++            // 索引缺片时提前报错，避免拿未初始化的模型参数推理。
++            guard selected.count == required.count else {
++                throw AudioModelError.weightLoadingFailed(path: index.path)
++            }
++        } else {
++            selected = files
++        }
++        guard !selected.isEmpty else {
+             throw WeightLoadingError.noWeightsFound(directory)
+         }
+-        // Sort lexicographically so the load order is deterministic across
+-        // runs — purely cosmetic for the logs, but it makes regression
+-        // diffs against captured stderr stable.
+-        return files.sorted { $0.lastPathComponent < $1.lastPathComponent }
++        return selected.sorted { $0.lastPathComponent < $1.lastPathComponent }
++    }
++
++    private struct ShardIndex: Decodable {
++        let weightMap: [String: String]
++
++        enum CodingKeys: String, CodingKey {
++            case weightMap = "weight_map"
++        }
+     }
+
+     /// Return a new dict containing only keys with `prefix`, with the prefix
+-    /// stripped off. `keepUnprefixed: true` retains keys that DON'T have the
+-    /// prefix (used by the forced aligner where `thinker.` is optional).
++    /// stripped off.
+     private static func stripPrefix(
+         _ weights: [String: MLXArray],
+-        prefix: String,
+-        keepUnprefixed: Bool = false
++        prefix: String
+     ) -> [String: MLXArray] {
+         var out: [String: MLXArray] = [:]
+         out.reserveCapacity(weights.count)
+         for (key, value) in weights {
+             if key.hasPrefix(prefix) {
+                 out[String(key.dropFirst(prefix.count))] = value
+-            } else if keepUnprefixed {
+-                out[key] = value
+             }
+-        }
+-        return out
+-    }
+-
+-    /// Return a new dict containing only keys with `keepingPrefix`,
+-    /// preserving the prefix on the kept keys.
+-    private static func filterPrefix(
+-        _ weights: [String: MLXArray],
+-        keepingPrefix: String
+-    ) -> [String: MLXArray] {
+-        var out: [String: MLXArray] = [:]
+-        for (key, value) in weights where key.hasPrefix(keepingPrefix) {
+-            out[key] = value
+         }
+         return out
+     }
+@@ -184,12 +123,11 @@
+     /// `apply…Weights` helper guards its `weights[key]` lookups).
+     private static func applyAudioEncoderComponents(
+         to audioEncoder: Qwen3AudioEncoder,
+-        weights: [String: MLXArray],
+-        transposeConv2dPyTorch: Bool
+-    ) {
+-        applyConv2dWeights(to: audioEncoder.conv2d1, prefix: "conv2d1", from: weights, transposePyTorch: transposeConv2dPyTorch)
+-        applyConv2dWeights(to: audioEncoder.conv2d2, prefix: "conv2d2", from: weights, transposePyTorch: transposeConv2dPyTorch)
+-        applyConv2dWeights(to: audioEncoder.conv2d3, prefix: "conv2d3", from: weights, transposePyTorch: transposeConv2dPyTorch)
++        weights: [String: MLXArray]
++    ) {
++        applyConv2dWeights(to: audioEncoder.conv2d1, prefix: "conv2d1", from: weights)
++        applyConv2dWeights(to: audioEncoder.conv2d2, prefix: "conv2d2", from: weights)
++        applyConv2dWeights(to: audioEncoder.conv2d3, prefix: "conv2d3", from: weights)
+         CommonWeightLoader.applyLinearWeights(to: audioEncoder.convOut, prefix: "conv_out", from: weights)
+         CommonWeightLoader.applyLayerNormWeights(to: audioEncoder.lnPost, prefix: "ln_post", from: weights)
+         CommonWeightLoader.applyLinearWeights(to: audioEncoder.proj1, prefix: "proj1", from: weights)
+@@ -213,20 +151,6 @@
+         }
+     }
+
+-    private static func applyFloatTextDecoderComponents(
+-        to textModel: FloatTextModel,
+-        weights: [String: MLXArray]
+-    ) {
+-        CommonWeightLoader.applyEmbeddingWeights(
+-            to: textModel.embedTokens, prefix: "embed_tokens", from: weights)
+-        CommonWeightLoader.applyRMSNormWeights(
+-            to: textModel.norm, prefix: "norm", from: weights)
+-        for (index, layer) in textModel.layers.enumerated() {
+-            applyFloatDecoderLayerWeights(
+-                to: layer, prefix: "layers.\(index)", from: weights)
+-        }
+-    }
+-
+     // MARK: - ASR-specific Weight Application Helpers
+
+     private static func applyQuantizedDecoderLayerWeights(
+@@ -254,41 +178,17 @@
+         CommonWeightLoader.applyQuantizedLinearWeights(to: layer.mlp.downProj, prefix: "\(prefix).mlp.down_proj", from: weights)
+     }
+
+-    private static func applyFloatDecoderLayerWeights(
+-        to layer: FloatTextDecoderLayer,
+-        prefix: String,
+-        from weights: [String: MLXArray]
+-    ) {
+-        CommonWeightLoader.applyLinearWeights(to: layer.selfAttn.qProj, prefix: "\(prefix).self_attn.q_proj", from: weights)
+-        CommonWeightLoader.applyLinearWeights(to: layer.selfAttn.kProj, prefix: "\(prefix).self_attn.k_proj", from: weights)
+-        CommonWeightLoader.applyLinearWeights(to: layer.selfAttn.vProj, prefix: "\(prefix).self_attn.v_proj", from: weights)
+-        CommonWeightLoader.applyLinearWeights(to: layer.selfAttn.oProj, prefix: "\(prefix).self_attn.o_proj", from: weights)
+-        CommonWeightLoader.applyRMSNormWeights(to: layer.selfAttn.qNorm, prefix: "\(prefix).self_attn.q_norm", from: weights)
+-        CommonWeightLoader.applyRMSNormWeights(to: layer.selfAttn.kNorm, prefix: "\(prefix).self_attn.k_norm", from: weights)
+-        CommonWeightLoader.applyRMSNormWeights(to: layer.inputLayerNorm, prefix: "\(prefix).input_layernorm", from: weights)
+-        CommonWeightLoader.applyRMSNormWeights(to: layer.postAttentionLayerNorm, prefix: "\(prefix).post_attention_layernorm", from: weights)
+-        CommonWeightLoader.applyLinearWeights(to: layer.mlp.gateProj, prefix: "\(prefix).mlp.gate_proj", from: weights)
+-        CommonWeightLoader.applyLinearWeights(to: layer.mlp.upProj, prefix: "\(prefix).mlp.up_proj", from: weights)
+-        CommonWeightLoader.applyLinearWeights(to: layer.mlp.downProj, prefix: "\(prefix).mlp.down_proj", from: weights)
+-    }
+-
+     // MARK: - Audio Encoder Weight Helpers
+
+     private static func applyConv2dWeights(
+         to conv: Conv2d,
+         prefix: String,
+-        from weights: [String: MLXArray],
+-        transposePyTorch: Bool = false
++        from weights: [String: MLXArray]
+     ) {
+         var params: [String: NestedItem<String, MLXArray>] = [:]
+
+         if let weight = weights["\(prefix).weight"] {
+-            if transposePyTorch {
+-                // PyTorch Conv2d: [outC, inC, kH, kW] -> MLX Conv2d: [outC, kH, kW, inC]
+-                params["weight"] = .value(weight.transposed(0, 2, 3, 1))
+-            } else {
+-                params["weight"] = .value(weight)
+-            }
++            params["weight"] = .value(weight)
+         }
+         if let bias = weights["\(prefix).bias"] {
+             params["bias"] = .value(bias)
+--- a/Sources/SpeechVAD/SileroVAD.swift
++++ b/Sources/SpeechVAD/SileroVAD.swift
+@@ -1,3 +1,4 @@
++// Cyano 修改版，仅保留本地模型加载与推理。
+ import Foundation
+ import MLXCommon
+ import MLX
+@@ -28,7 +29,7 @@
+ /// - Warning: This class is not thread-safe. Create separate instances for concurrent use.
+ ///
+ /// ```swift
+-/// let vad = try await SileroVADModel.fromPretrained(engine: .coreml)
++/// let vad = try SileroVADModel.fromLocalModel(directory: modelDirectory)
+ ///
+ /// // Streaming: process one chunk at a time
+ /// let prob = vad.processChunk(samples512)  // → 0.0...1.0
+@@ -238,70 +239,29 @@
+         return batchPipeline.binarize(probs: probs)
+     }
+
+-    /// Load a pre-trained Silero VAD model from HuggingFace.
+-    ///
+-    /// Downloads model weights on first use, then caches locally.
+-    ///
+-    /// - Parameters:
+-    ///   - modelId: HuggingFace model ID (auto-selected by engine if not specified)
+-    ///   - engine: inference backend (`.mlx` or `.coreml`)
+-    ///   - progressHandler: callback for download progress
+-    /// - Returns: ready-to-use VAD model
+-    public static func fromPretrained(
+-        modelId: String? = nil,
+-        engine: SileroVADEngine = .mlx,
+-        cacheDir: URL? = nil,
+-        offlineMode: Bool = false,
+-        downloadOptions: DownloadOptions = .init(),
+-        progressHandler: ((Double, String) -> Void)? = nil
+-    ) async throws -> SileroVADModel {
+-        let resolvedModelId = modelId ?? (engine == .coreml ? defaultCoreMLModelId : defaultModelId)
+-
+-        progressHandler?(0.0, "Downloading model...")
+-
+-        let cacheDir = try cacheDir ?? HuggingFaceDownloader.getCacheDirectory(for: resolvedModelId)
+-
++    /// 从本地目录加载 Silero 权重。
++    public static func fromLocalModel(
++        directory: URL,
++        engine: SileroVADEngine = .mlx
++    ) throws -> SileroVADModel {
++        guard directory.isFileURL else {
++            throw AudioModelError.invalidConfiguration(model: "SileroVAD", reason: "模型目录需要本地文件 URL")
++        }
+         switch engine {
+         case .mlx:
+             let loadingCacheLimit = MLXCacheLimitCoordinator.shared.acquireDefault()
+             defer { loadingCacheLimit?.release() }
+-            try await HuggingFaceDownloader.downloadWeights(
+-                modelId: resolvedModelId,
+-                to: cacheDir,
+-                offlineMode: offlineMode,
+-                downloadOptions: downloadOptions,
+-                progressHandler: { progress in
+-                    progressHandler?(progress * 0.8, "Downloading weights...")
+-                }
+-            )
+-
+-            progressHandler?(0.8, "Loading model...")
+-
+             let network = withThrowawayRandomState { SileroVADNetwork() }
+-            try SileroWeightLoader.loadWeights(model: network, from: cacheDir)
+-
+-            progressHandler?(1.0, "Ready")
++            try SileroWeightLoader.loadWeights(model: network, from: directory)
++
+             return SileroVADModel(network: network)
+
+         case .coreml:
+             #if canImport(CoreML)
+-            try await HuggingFaceDownloader.downloadWeights(
+-                modelId: resolvedModelId,
+-                to: cacheDir,
+-                additionalFiles: ["silero_vad.mlmodelc/**", "config.json"],
+-                offlineMode: offlineMode,
+-                downloadOptions: downloadOptions,
+-                progressHandler: { progress in
+-                    progressHandler?(progress * 0.8, "Downloading CoreML model...")
+-                }
+-            )
+-
+-            progressHandler?(0.8, "Loading CoreML model...")
+-
+-            let modelURL = cacheDir.appendingPathComponent("silero_vad.mlmodelc", isDirectory: true)
++            let modelURL = directory.appendingPathComponent("silero_vad.mlmodelc", isDirectory: true)
+             guard FileManager.default.fileExists(atPath: modelURL.path) else {
+                 throw AudioModelError.modelLoadFailed(
+-                    modelId: resolvedModelId,
++                    modelId: defaultCoreMLModelId,
+                     reason: "CoreML model not found at \(modelURL.path)")
+             }
+
+@@ -313,12 +273,11 @@
+                 model = try MLModel(contentsOf: modelURL, configuration: mlConfig)
+             } catch {
+                 throw AudioModelError.modelLoadFailed(
+-                    modelId: resolvedModelId,
++                    modelId: defaultCoreMLModelId,
+                     reason: "Failed to load CoreML model",
+                     underlying: error)
+             }
+
+-            progressHandler?(1.0, "Ready")
+             return SileroVADModel(coremlModel: model)
+             #else
+             throw AudioModelError.invalidConfiguration(
+--- a/Sources/SpeechVAD/StreamingVADProcessor.swift
++++ b/Sources/SpeechVAD/StreamingVADProcessor.swift
+@@ -1,3 +1,4 @@
++// Cyano 修改版，仅保留本地模型加载与推理。
+ import Foundation
+ import AudioCommon
+
+@@ -239,7 +240,8 @@
+     // MARK: - Turn completion
+
+     private var windowSamples: Int {
+-        SmartTurnModel.windowSeconds * sampleRate
++        // 沿用上游 SmartTurn 的八秒窗口。
++        8 * sampleRate
+     }
+
+     private func rememberAudio(_ chunk: [Float]) {

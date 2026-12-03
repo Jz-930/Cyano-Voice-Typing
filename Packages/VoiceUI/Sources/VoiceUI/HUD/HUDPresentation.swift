@@ -29,17 +29,20 @@ public enum HUDCardContent: Equatable, Sendable {
     case processing(String)
     /// "已复制，按 ⌘V 粘贴"。
     case copied
+    /// 没有得到可送达的文字。
+    case emptyResult
     /// 失败说明加按钮。
     case failure(HUDFailure)
 
     /// 粗分类：同一类之间只换文字，不同类之间内容交叉淡入。
-    public enum Kind: Equatable, Sendable { case loading, text, copied, failure }
+    public enum Kind: Equatable, Sendable { case loading, text, copied, emptyResult, failure }
 
     public var kind: Kind {
         switch self {
         case .loading: .loading
         case .preview, .processing: .text
         case .copied: .copied
+        case .emptyResult: .emptyResult
         case .failure: .failure
         }
     }
@@ -48,6 +51,7 @@ public enum HUDCardContent: Equatable, Sendable {
 /// 由 `HUDState` 推出来的"现在该画什么"。纯逻辑，可单测。
 public struct HUDPresentation: Equatable, Sendable {
     public var isVisible: Bool
+    public var copyReason: HUDCopyReason = .standard
     public var glyph: HUDGlyph
     public var card: HUDCardContent?
     public var placement: HUDPlacement
@@ -85,10 +89,14 @@ public struct HUDPresentation: Equatable, Sendable {
             } else {
                 card = .processing(text)
             }
+        case .emptyResult:
+            glyph = .alert
+            card = .emptyResult
         case .delivered(.typed):
             glyph = .check
             card = nil
         case .delivered(.copiedToClipboard):
+            copyReason = state.copyReason
             glyph = .clipboard
             card = .copied
         case let .failed(failure):
@@ -111,7 +119,7 @@ public struct HUDPresentation: Equatable, Sendable {
         guard isVisible else { return nil }
         switch (glyph, card) {
         case (.check, nil): return HUDMotion.doneHold
-        case (_, .copied): return HUDMotion.copiedHold
+        case (_, .copied), (_, .emptyResult): return HUDMotion.copiedHold
         default: return nil
         }
     }

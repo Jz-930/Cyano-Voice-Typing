@@ -17,18 +17,6 @@ import VoiceUI
 final class AppModel {
     static let shared = AppModel()
 
-    /// 调试菜单里的快捷键预设（正式的设置在设置窗口里）。
-    static let hotkeyPresets: [(title: String, config: HotkeyConfiguration)] = [
-        ("连按两次右 ⌘（默认）", .default),
-        ("连按两次右 ⇧", HotkeyConfiguration(combo: .optionSpace, multiTap: MultiTapTrigger(key: .rightShift, count: 2))),
-        ("连按三次右 ⌥", HotkeyConfiguration(combo: .optionSpace, multiTap: MultiTapTrigger(key: .rightOption, count: 3))),
-        ("长按 fn 说话", HotkeyConfiguration(combo: .optionSpace, hold: HoldTrigger(key: .function))),
-        ("连按两次右 ⌘ + 长按右 ⌘", HotkeyConfiguration(combo: .optionSpace,
-                                                   multiTap: MultiTapTrigger(key: .rightCommand, count: 2),
-                                                   hold: HoldTrigger(key: .rightCommand))),
-        ("只用 ⌥Space（不需要输入监控）", HotkeyConfiguration(combo: .optionSpace)),
-    ]
-
     private(set) var permissions: PermissionSnapshot
     private(set) var plan: CapabilityPlan
 
@@ -39,52 +27,62 @@ final class AppModel {
     /// 用户设置的快捷键（由 `settingsValues.hotkeys` 换算）；实际启用的见 `plan.effectiveHotkeys`。
     private(set) var hotkeyConfig: HotkeyConfiguration
     private(set) var hotkeyError: String?
-    private(set) var lastHotkeyAction: String?
-    private(set) var lastDebugResult: String?
     /// 各引擎的模型是否已装好（后台检查）。
     private(set) var modelInstalled: [EngineChoice: Bool] = [:]
     /// 浮窗位置：跟随光标（默认）或固定在屏幕底部。
     private(set) var panelPosition: PanelPositionPreference
-    /// 最近一次取光标位置的结果，调试用。
-    private(set) var lastCaretLookup: String?
-    /// 当前模型加载后占用的内存（进程内存相对加载前的增量，约数）；没加载或量不到时为 nil。
     private(set) var engineMemoryBytes: Int64?
-    /// 当前模型这次运行里是否加载过（用来区分"已下载，还没加载过"和"闲置后已释放"）。
     private(set) var engineWasLoaded = false
-    /// 系统默认输入设备的名字（后台取一次）。
+    private(set) var microphones: [MicrophoneOption] = []
     private(set) var defaultMicrophoneName: String?
+    private(set) var inputTestLevel: Float = 0
+    private(set) var inputMeterEnabled = false
+    private(set) var inputTestIssue: String?
+    private(set) var loginItem = LoginItem.State()
+    private(set) var loginItemBusy = false
+    private(set) var resetIssue: String?
+    private(set) var thirdPartyNotices: [ThirdPartyNotice] = []
 
     /// 录音会话。界面和菜单直接读它的 `phase` 等属性。
     let controller: RecordingSessionController
 
     @ObservationIgnored let hotkeys = HotkeyService()
-    @ObservationIgnored let panel = FloatingPanelHost()
-    @ObservationIgnored let inserter = TextInserter()
+    @ObservationIgnored let panel: FloatingPanelHost
+    @ObservationIgnored let inserter: TextInserter
     @ObservationIgnored let panelModel = PanelModel()
     /// 浮窗内容的接入点：要换一套浮窗界面只换这一行。
     @ObservationIgnored private let panelFactory: PanelContentFactory = VoiceUIPanelFactory()
     @ObservationIgnored private var panelContent: PanelContent?
     /// 设置窗口、首次引导窗口的打开和关闭。
     @ObservationIgnored let windows = WindowRouter()
-    @ObservationIgnored private let audio: SwitchableAudioSource
-    @ObservationIgnored private let settingsStore = UserDefaultsSettingsStore()
+    @ObservationIgnored private let microphone: MicrophoneAudioSource
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let settingsStore: UserDefaultsSettingsStore
+    @ObservationIgnored private var inputDeviceTask: Task<Void, Never>?
+    @ObservationIgnored private var inputMeterTask: Task<Void, Never>?
+    @ObservationIgnored private var startTask: Task<Void, Never>?
+    @ObservationIgnored private var isQuitting = false
+    @ObservationIgnored private var isResetting = false
+    @ObservationIgnored private var isCapturingShortcut = false
+    private var monitoringIssue: String?
+    @ObservationIgnored private var microphoneCatalogTask: Task<Void, Never>?
+    @ObservationIgnored private var microphoneNotifications: MicrophoneNotifications?
+    @ObservationIgnored private var engineMemoryBaseline: Int64?
+    @ObservationIgnored private var microphonePermissionIssue = false
+    @ObservationIgnored private var deliveryBlockReason: TextInserter.BlockReason?
     @ObservationIgnored private let deliveryPolicy = DeliveryPolicy()
     @ObservationIgnored private let permissionMonitor = PermissionMonitor()
     /// 新会话开始时正在取光标位置：取完浮窗才出现，免得先出现在旧位置再跳过去。
     @ObservationIgnored private var placementTask: Task<Void, Never>?
-    /// 改了"闲置后释放内存"以后按新时长重新计时的任务（控制器只在会话结束时排一次）。
-    @ObservationIgnored private var idleOverrideTask: Task<Void, Never>?
-    /// 模型加载前的进程内存，用来估算模型占用。
-    @ObservationIgnored private var memoryBaseline: Int64?
     @ObservationIgnored private var onboardingChecked = false
     @ObservationIgnored private var observedPhase: SessionPhase = .idle
-    /// 会话结束次数和最近一次结束事件，调试入口用来等一次会话跑完。
-    @ObservationIgnored private var sessionEndCount = 0
-    @ObservationIgnored private var lastSessionEvent: SessionEvent?
-    /// 正在跑合成语音调试：这时日志里可以明文记预览（合成的句子，不是用户说的话）。
-    @ObservationIgnored private var scriptedRunActive = false
     #if DEBUG
         @ObservationIgnored private var debugTriggers: DebugTriggers?
+        @ObservationIgnored private let scriptedInput = ScriptedTestInput()
+        @ObservationIgnored private let testTarget = DebugTextTarget()
+        @ObservationIgnored private var scriptedRunActive = false
+        @ObservationIgnored private var scriptedEvent: SessionEvent?
+        @ObservationIgnored private var testReplacementEngine: (any SpeechEngine)?
     #endif
 
     let log = Logger(subsystem: "com.cyano.voicetyping", category: "app")
@@ -96,12 +94,28 @@ final class AppModel {
         /// B-02 及以前存的 `HotkeyConfiguration`，只在没有上面那一项时读一次。
         static let legacyHotkeys = "hotkey.configuration"
         static let panelPosition = "panel.positionPreference"
+        static let voiceSettings = "voiceSettings"
     }
 
     var phase: SessionPhase { controller.phase }
 
     private init() {
-        let defaults = UserDefaults.standard
+        #if DEBUG
+            let defaults = DebugDictation.isIsolated
+                ? UserDefaults(suiteName: DebugDictation.preferencesDomain)! : UserDefaults.standard
+        #else
+            let defaults = UserDefaults.standard
+        #endif
+        self.defaults = defaults
+        #if DEBUG
+            inserter = DebugDictation.isIsolated
+                ? TextInserter(pasteboardName: .init(rawValue: DebugDictation.preferencesDomain)) : TextInserter()
+        #else
+            inserter = TextInserter()
+        #endif
+        let store = UserDefaultsSettingsStore(defaults: defaults, key: Keys.voiceSettings)
+        settingsStore = store
+        panel = FloatingPanelHost(store: UserDefaultsPanelPlacementStore(defaults: defaults))
         let hotkeySettings: HotkeySettings = defaults.data(forKey: Keys.hotkeySettings)
             .flatMap { try? JSONDecoder().decode(HotkeySettings.self, from: $0) }
             ?? defaults.data(forKey: Keys.legacyHotkeys)
@@ -119,36 +133,43 @@ final class AppModel {
         preferences = prefs
         plan = CapabilityPlan.evaluate(snapshot, hotkeys: saved)
 
-        // TODO(实现方): 真实麦克风采集见 VoiceEngines 的 MicrophoneAudioSource；开始录音前按 plan.canRecord
-        //   检查麦克风权限，未询问时先请求，被拒时提示去授权（CapabilityPlan 表格第一行）。
-        audio = SwitchableAudioSource(live: MicrophoneAudioSource())
-        var settings = settingsStore.load()
-        // 存的闲置时长不在界面的选项里（比如旧默认的 600 秒）时按默认 30 秒处理（D22）。
+        let microphone = MicrophoneAudioSource(inputDeviceID: prefs.microphoneID)
+        self.microphone = microphone
+        var settings = store.load()
+        SettingsBridge.migratePreferences(&settings, store: store, preferences: prefs, defaults: defaults)
         let idle = SettingsBridge.idleRelease(fromSeconds: settings.session.idleUnloadAfter)
-        if settings.session.idleUnloadAfter != idle.seconds {
+        let savedChoice = SettingsBridge.engineChoice(forID: SettingsBridge.engineID(for: settings.engine)) ?? .primary
+        if settings.session.idleUnloadAfter != idle.seconds || settings.engine != savedChoice {
             settings.session.idleUnloadAfter = idle.seconds
-            try? settingsStore.save(settings)
+            settings.engine = savedChoice
+            try? store.save(settings)
         }
         settingsValues = SettingsValues(
             hudPosition: SettingsBridge.hudPosition(from: position),
-            restoreClipboard: prefs.restoreClipboard,
-            launchAtLogin: prefs.launchAtLogin,
-            preloadModel: prefs.preloadModel,
+            temporaryClipboardOnly: prefs.temporaryClipboardOnly,
             selectedEngineID: SettingsBridge.engineID(for: settings.engine),
             modelIdleRelease: idle,
             hotkeys: hotkeySettings,
             microphoneID: prefs.microphoneID,
-            text: SettingsBridge.textSettings(from: settings.textProcessing, punctuation: prefs.punctuation)
+            text: SettingsBridge.textSettings(from: settings.textProcessing)
         )
         let policy = deliveryPolicy
-        let delivery = SystemKitTextDelivery(
+        policy.method = prefs.temporaryClipboardOnly ? .clipboardOnly : .paste
+        let systemDelivery = SystemKitTextDelivery(
             inserter: inserter,
             method: { policy.method },
             report: { policy.lastOutcome = $0 }
         )
+        #if DEBUG
+            let audio: any AudioSource = DebugDictation.isIsolated ? scriptedInput : microphone
+            let target: any TextDelivering = DebugDictation.isIsolated ? testTarget : systemDelivery
+        #else
+            let audio = microphone
+            let target = systemDelivery
+        #endif
+        let delivery = ClipboardOrderedDelivery(target: target, pendingCleanup: { policy.clipboardCleanup })
         controller = RecordingSessionController(engine: EngineSetup.makeEngine(for: settings.engine),
                                                 audioSource: audio, delivery: delivery, settings: settings)
-        panelModel.modelName = controller.engine.model.displayName
 
         let content = panelFactory.makeContent(model: panelModel, hooks: PanelHostHooks(
             retry: { [weak self] in self?.retrySession() },
@@ -163,20 +184,35 @@ final class AppModel {
         panelContent = content
         panel.setContent(content.view)
         applyPanelLayout(caretRect: nil)
-        if !prefs.restoreClipboard { applyInserterOptions() }
+        panel.onScreenParametersChanged = { [weak self] in
+            guard let self else { return }
+            placementTask?.cancel()
+            placementTask = nil
+            applyPanelLayout(caretRect: nil)
+        }
         controller.onEvent = { [weak self] in self?.sessionEnded($0) }
         observeSession()
+        refreshModelStatus()
+        refreshMicrophones()
+        Task { [weak self] in
+            let notices = await Task.detached(priority: .utility) { ThirdPartyNotices.load() }.value
+            self?.thirdPartyNotices = notices
+        }
+        #if DEBUG
+            if DebugDictation.isIsolated {
+                debugTriggers = DebugTriggers(model: self)
+                return
+            }
+        #endif
         hotkeys.onAction = { [weak self] in self?.handleHotkey($0) }
-        hotkeys.onEscape = { [weak self] in self?.controller.cancel() }
+        hotkeys.onEscape = { [weak self] in self?.cancelSession() }
+        hotkeys.onModifierMonitoringChange = { [weak self] active in self?.modifierMonitoringChanged(active) }
         permissionMonitor.onChange = { [weak self] in self?.permissionsChanged($0) }
         permissionMonitor.start()
         applyHotkeys(plan.effectiveHotkeys)
-        refreshModelStatus()
-        refreshDefaultMicrophone()
-        #if DEBUG
-            debugTriggers = DebugTriggers(model: self)
-        #endif
-        log.notice("启动完成：快捷键=\(self.plan.effectiveHotkeys.summary, privacy: .public) 引擎=\(self.controller.engine.model.id, privacy: .public) 模型目录=\(EngineSetup.modelsRoot.path, privacy: .public) 麦克风=\(self.permissions.microphone.rawValue, privacy: .public) 辅助功能=\(self.permissions.accessibility.rawValue, privacy: .public) 输入监控=\(self.permissions.inputMonitoring.rawValue, privacy: .public)")
+        microphoneNotifications = MicrophoneNotifications { [weak self] in self?.refreshMicrophones() }
+        refreshLoginItem()
+        log.notice("应用启动完成")
     }
 
     // MARK: - 权限
@@ -184,6 +220,9 @@ final class AppModel {
     func refreshPermissions() { permissionMonitor.refresh() }
 
     func request(_ kind: SystemKit.PermissionKind) {
+        #if DEBUG
+            guard !DebugDictation.isIsolated else { return }
+        #endif
         Task {
             _ = await Permissions.request(kind)
             permissionMonitor.refresh()
@@ -192,10 +231,12 @@ final class AppModel {
 
     private func permissionsChanged(_ snapshot: PermissionSnapshot) {
         permissions = snapshot
+        if snapshot.microphone != .granted { setInputMeter(false) }
+        if snapshot.microphone == .granted { microphonePermissionIssue = false }
         let newPlan = CapabilityPlan.evaluate(snapshot, hotkeys: hotkeyConfig)
         let changed = newPlan.effectiveHotkeys != plan.effectiveHotkeys
         plan = newPlan
-        if changed { applyHotkeys(newPlan.effectiveHotkeys) }
+        if changed, !isCapturingShortcut { applyHotkeys(newPlan.effectiveHotkeys) }
     }
 
     // MARK: - 快捷键
@@ -207,186 +248,370 @@ final class AppModel {
         updateSettings(values)
     }
 
-    /// 让一套快捷键设置生效并保存。无效、被系统占用或注册失败时保留原设置并给出原因，返回 false。
+    /// 验证配置和系统保留组合，再注册。失败时原来的快捷键仍可用。
     private func applyHotkeySettings(_ settings: HotkeySettings) -> Bool {
         let config = SettingsBridge.configuration(from: settings)
         let candidate = CapabilityPlan.evaluate(permissions, hotkeys: config)
         do {
             try config.validate()
-            try hotkeys.apply(candidate.effectiveHotkeys)
+            #if DEBUG
+                if DebugDictation.isIsolated {
+                    if let combo = config.combo,
+                       SymbolicHotkey.conflicts(keyCode: combo.keyCode, modifiers: combo.modifiers, in: SymbolicHotkey.current()) {
+                        throw HotkeyError.reservedBySystem
+                    }
+                } else {
+                    _ = try hotkeys.apply(candidate.effectiveHotkeys)
+                }
+            #else
+                _ = try hotkeys.apply(candidate.effectiveHotkeys)
+            #endif
             hotkeyConfig = config
             plan = candidate
-            hotkeyError = degradedNotice(candidate)
-            if let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: Keys.hotkeySettings) }
+            hotkeyError = nil
+            if let data = try? JSONEncoder().encode(settings) { defaults.set(data, forKey: Keys.hotkeySettings) }
             return true
         } catch {
-            // TODO(实现方): 设置窗口里还没有地方显示这句原因（界面线待做），现在只进日志和调试菜单。
-            hotkeyError = "“\(config.summary)”不可用：\(error.description)。仍使用 \(hotkeys.configuration?.summary ?? "无")"
-            log.error("\(self.hotkeyError ?? "", privacy: .public)")
+            let title = config.summary
+            let reason = (error as? HotkeyError)?.description ?? String(localized: "无法注册。")
+            let previous = hotkeyConfig.summary
+            hotkeyError = String(localized: "“\(title)”不可用。\(reason)仍使用 \(previous)。")
+            log.error("更新快捷键失败")
             return false
         }
     }
 
-    private func applyHotkeys(_ config: HotkeyConfiguration) {
+    private func applyHotkeys(_ config: HotkeyConfiguration, clearPreviousError: Bool = true) {
         do {
-            let result = try hotkeys.apply(config)
-            hotkeyError = result.modifierMonitoringUnavailable ? "连按/长按未启用：缺“输入监控”权限" : degradedNotice(plan)
+            let applied = try hotkeys.apply(config)
+            if clearPreviousError { hotkeyError = nil }
+            modifierMonitoringChanged(applied.modifierMonitoringActive)
         } catch {
-            hotkeyError = "快捷键 \(config.summary) 注册失败：\(error.description)"
-            log.error("\(self.hotkeyError ?? "", privacy: .public)")
+            let reason = error.description
+            hotkeyError = String(localized: "无法注册快捷键。\(reason)")
+            log.error("注册快捷键失败")
         }
     }
 
-    private func degradedNotice(_ plan: CapabilityPlan) -> String? {
-        plan.hotkeysDegraded ? "连按/长按需要“输入监控”权限，暂时只能用 \(plan.effectiveHotkeys.combo?.displayString ?? "组合键")" : nil
+    var hotkeyIssue: String? {
+        hotkeyError ?? monitoringIssue ?? (plan.hotkeysDegraded
+            ? String(localized: "连按和长按需要输入监控权限。") : nil)
+    }
+
+    private func modifierMonitoringChanged(_ active: Bool) {
+        monitoringIssue = !active && permissions.inputMonitoring == .granted
+            && (hotkeyConfig.multiTap != nil || hotkeyConfig.hold != nil)
+            ? String(localized: "暂时无法监听连按和长按，应用会自动恢复监听。") : nil
+    }
+
+    func setShortcutCapture(_ capturing: Bool) -> Bool {
+        if capturing {
+            guard controller.phase == .idle, startTask == nil, !isResetting, !isQuitting else { return false }
+        }
+        guard isCapturingShortcut != capturing else { return true }
+        isCapturingShortcut = capturing
+        #if DEBUG
+            guard !DebugDictation.isIsolated else { return true }
+        #endif
+        if capturing { hotkeys.suspend() }
+        else if !isQuitting, hotkeys.configuration != plan.effectiveHotkeys {
+            applyHotkeys(plan.effectiveHotkeys, clearPreviousError: false)
+        }
+        return true
     }
 
     private func handleHotkey(_ action: HotkeyAction) {
-        lastHotkeyAction = "\(action) @ \(Date.now.formatted(date: .omitted, time: .standard))"
-        log.notice("快捷键动作：\(String(describing: action), privacy: .public)，当前=\(String(describing: self.controller.phase), privacy: .public)")
         switch action {
-        case .toggle:
-            toggleSession()
-        case .holdBegan:
-            controller.start() // 只在空闲或失败时生效
+        case .toggle: toggleSession()
+        case .holdBegan: requestRecording()
         case .holdEnded:
-            controller.stop() // 只在录音中生效
-        case .holdCancelled:
-            controller.cancel()
+            if startTask != nil { cancelPendingStart() } else { controller.stop() }
+        case .holdCancelled: cancelSession()
         }
     }
 
-    /// 按一下开始、再按一下结束；处理中再按不打断（Esc 才取消）。
+    /// 按一次开始，再按一次结束。正在处理时只允许可取消阶段的 Esc。
     func toggleSession() {
+        #if DEBUG
+            guard !DebugDictation.isIsolated else { return }
+        #endif
+        if startTask != nil {
+            cancelPendingStart()
+            return
+        }
         switch controller.phase {
+        case .recording: controller.stop()
+        case .idle, .failed: requestRecording()
         case .finishing, .transcribing, .delivering: break
-        default: controller.toggle()
         }
     }
 
-    func cancelSession() { controller.cancel() }
+    private func requestRecording() {
+        guard !isResetting, !isQuitting, !isCapturingShortcut, startTask == nil else { return }
+        switch controller.phase {
+        case .idle: break
+        case .failed:
+            if controller.settings.engine != activeEngineChoice { cancelSession() }
+        default: return
+        }
+        applyPendingEngineChange()
+        let state = recordingPermission
+        if state == .granted, inputDeviceTask == nil {
+            controller.start()
+            return
+        }
+        microphonePermissionIssue = false
+        startTask = Task { [weak self] in
+            guard let self else { return }
+            let result = state == .notDetermined ? await Permissions.request(.microphone) : state
+            guard !Task.isCancelled else { return }
+            while let transition = inputDeviceTask {
+                await transition.value
+                guard !Task.isCancelled else { return }
+            }
+            startTask = nil
+            refreshPermissions()
+            if result == .granted, recordingPermission == .granted {
+                controller.start()
+            } else {
+                microphonePermissionIssue = true
+                applyPanelLayout(caretRect: nil)
+                panelModel.previewText = ""
+                panelModel.engineStatus = .ready
+                panelModel.stage = .failed(kind: .microphoneUnavailable, message: "", canRetry: false)
+                hotkeys.setEscapeCapture(true)
+            }
+        }
+    }
 
-    func retrySession() { controller.retry() }
+    private var recordingPermission: PermissionStatus {
+        #if DEBUG
+            if DebugDictation.isIsolated { return .granted }
+        #endif
+        return Permissions.status(of: .microphone)
+    }
+
+    private func cancelPendingStart() {
+        startTask?.cancel()
+        startTask = nil
+    }
+
+    func cancelSession() {
+        cancelPendingStart()
+        if microphonePermissionIssue {
+            microphonePermissionIssue = false
+            panelModel.stage = .cancelled
+            hotkeys.setEscapeCapture(false)
+        }
+        if controller.cancel(), deliveryPolicy.clipboardCleanup == nil {
+            deliveryPolicy.clipboardCleanup = Task { [weak self] in
+                guard let self else { return }
+                await inserter.restorePendingClipboard()
+                deliveryPolicy.clipboardCleanup = nil
+            }
+        }
+    }
+
+    func retrySession() {
+        guard !isResetting, !isQuitting else { return }
+        controller.retry()
+    }
 
     // MARK: - 引擎
 
-    var engineChoice: EngineChoice { controller.settings.engine }
-
-    /// 换引擎（主力 / 轻量 / 模拟）。和在设置窗口、菜单里选走同一条路。
     func chooseEngine(_ choice: EngineChoice) {
         var values = settingsValues
         values.selectedEngineID = SettingsBridge.engineID(for: choice)
         updateSettings(values)
     }
 
-    /// 把会话控制器的引擎换掉。调用前已确认空闲。
-    private func switchEngine(to choice: EngineChoice) {
-        let engine = EngineSetup.makeEngine(for: choice)
-        panelModel.modelName = engine.model.displayName
+    var activeEngineChoice: EngineChoice {
+        let id = controller.engine.model.id
+        return SettingsBridge.engineChoice(forID: id) ?? .primary
+    }
+
+    /// 核心先更新模型指针，再等待上一模型释放。立即执行同步部分，让下一次按键不必等模型。
+    private func applyPendingEngineChange() {
+        let choice = controller.settings.engine
+        guard !isQuitting, controller.phase == .idle, choice != activeEngineChoice else { return }
         engineWasLoaded = false
         engineMemoryBytes = nil
-        memoryBaseline = nil
-        Task {
-            await controller.replaceEngine(engine)
-            log.notice("已切换引擎：\(engine.model.id, privacy: .public)")
-        }
+        engineMemoryBaseline = nil
+        let engine: any SpeechEngine
+        #if DEBUG
+            if DebugDictation.isIsolated, let replacement = testReplacementEngine {
+                engine = replacement
+            } else {
+                engine = EngineSetup.makeEngine(for: choice)
+            }
+        #else
+            engine = EngineSetup.makeEngine(for: choice)
+        #endif
+        Task.immediate { @MainActor [controller] in await controller.replaceEngine(engine) }
     }
 
     // MARK: - 设置
 
-    /// 设置界面改了值：逐项让它生效并保存。不能生效的项（快捷键被占用、录音中换引擎）退回原值。
     func updateSettings(_ new: SettingsValues) {
         let old = settingsValues
-        guard new != old else { return }
+        guard !isResetting, !isQuitting, new != old else { return }
         var accepted = new
         var voice = controller.settings
 
         if new.hotkeys != old.hotkeys, !applyHotkeySettings(new.hotkeys) {
             accepted.hotkeys = old.hotkeys
         }
-        if new.selectedEngineID != old.selectedEngineID {
-            // TODO(实现方): 录音中切换要等本次会话结束再换（现在不接受）；缺模型时提示下载（核心线《交给实现方的活》第 5、8 条）。
-            if let choice = SettingsBridge.engineChoice(forID: new.selectedEngineID), controller.phase == .idle {
-                voice.engine = choice
-                switchEngine(to: choice)
-            } else {
-                accepted.selectedEngineID = old.selectedEngineID
-            }
+        if let choice = SettingsBridge.engineChoice(forID: new.selectedEngineID), modelInstalled[choice] != false {
+            voice.engine = choice
+        } else {
+            accepted.selectedEngineID = old.selectedEngineID
         }
         voice.session.idleUnloadAfter = accepted.modelIdleRelease.seconds
         voice.textProcessing = SettingsBridge.coreTextSettings(from: accepted.text)
 
         if accepted.hudPosition != old.hudPosition {
             panelPosition = SettingsBridge.panelPosition(from: accepted.hudPosition)
-            UserDefaults.standard.set(panelPosition.rawValue, forKey: Keys.panelPosition)
-            // 下一次开始录音时按新位置摆；浮窗不在屏幕上时先把框挪好。
+            defaults.set(panelPosition.rawValue, forKey: Keys.panelPosition)
             if !panel.isVisible { applyPanelLayout(caretRect: nil) }
         }
-
-        var prefs = preferences
-        prefs.restoreClipboard = accepted.restoreClipboard
-        prefs.launchAtLogin = accepted.launchAtLogin
-        prefs.preloadModel = accepted.preloadModel
-        prefs.microphoneID = accepted.microphoneID
-        prefs.punctuation = accepted.text.punctuation.rawValue
+        if accepted.launchAtLogin != old.launchAtLogin {
+            updateLoginItem(to: accepted.launchAtLogin)
+            accepted.launchAtLogin = old.launchAtLogin
+        }
+        if accepted.microphoneID != old.microphoneID {
+            updateInputDevice(accepted.microphoneID)
+        }
 
         settingsValues = accepted
         if voice != controller.settings {
             controller.settings = voice
-            do { try settingsStore.save(voice) } catch {
-                log.error("保存设置失败：\(error.localizedDescription, privacy: .public)")
+            do { try settingsStore.save(voice) } catch { log.error("保存识别设置失败") }
+        }
+        preferences.temporaryClipboardOnly = accepted.temporaryClipboardOnly
+        preferences.microphoneID = accepted.microphoneID
+        preferences.save(to: defaults)
+        deliveryPolicy.method = accepted.temporaryClipboardOnly ? .clipboardOnly : .paste
+        applyPendingEngineChange()
+    }
+
+    func refreshLoginItem() { updateLoginItem(to: nil) }
+
+    private func updateLoginItem(to value: Bool?) {
+        #if DEBUG
+            guard !DebugDictation.isIsolated else { return }
+        #endif
+        guard !loginItemBusy, !isResetting else { return }
+        loginItemBusy = true
+        Task {
+            let state = await Task.detached(priority: .utility) {
+                if let value { LoginItem.update(enabled: value) } else { LoginItem.state() }
+            }.value
+            loginItem = state
+            settingsValues.launchAtLogin = state.enabled
+            loginItemBusy = false
+        }
+    }
+
+    func resetAppData() {
+        guard !isResetting, !isQuitting else { return }
+        guard controller.phase != .delivering, !loginItemBusy else {
+            resetIssue = String(localized: "请在当前操作完成后再清空数据。")
+            return
+        }
+        isResetting = true
+        resetIssue = nil
+        cancelSession()
+        setInputMeter(false)
+        Task {
+            defer { isResetting = false }
+            await inserter.restorePendingClipboard()
+            guard !isQuitting else { return }
+            let isolation: Bool
+            #if DEBUG
+                isolation = DebugDictation.isIsolated
+            #else
+                isolation = false
+            #endif
+            if !isolation {
+                let result = await Task.detached(priority: .utility) {
+                    let login = LoginItem.update(enabled: false)
+                    let removedLegacyCache = (try? LegacyAppCache.removeSyntheticSpeech()) != nil
+                    return (login, removedLegacyCache)
+                }.value
+                loginItem = result.0
+                switch (loginItem.enabled, result.1) {
+                case (true, false): resetIssue = String(localized: "设置和词表已清空。登录项和旧调试缓存未能清理。")
+                case (true, true): resetIssue = String(localized: "设置和词表已清空。登录项未能移除。")
+                case (false, false): resetIssue = String(localized: "设置和词表已清空。旧调试缓存未能清理。")
+                case (false, true): break
+                }
             }
+            guard !isQuitting else { return }
+            let domain = isolation ? defaultsDomainForTest : Bundle.main.bundleIdentifier
+            if let domain {
+                defaults.removePersistentDomain(forName: domain)
+            }
+            preferences = AppPreferences()
+            settingsValues = SettingsValues(launchAtLogin: loginItem.enabled,
+                                            selectedEngineID: SettingsBridge.engineID(for: .primary))
+            controller.settings = .default
+            deliveryPolicy.method = .paste
+            deliveryPolicy.lastOutcome = nil
+            panel.resetPosition()
+            panelPosition = .default
+            applyPanelLayout(caretRect: nil)
+            hotkeyConfig = .default
+            plan = CapabilityPlan.evaluate(permissions, hotkeys: .default)
+            hotkeyError = nil
+            if !isolation {
+                isCapturingShortcut = false
+                hotkeys.suspend()
+                applyHotkeys(plan.effectiveHotkeys)
+            }
+            updateInputDevice(nil)
+            applyPendingEngineChange()
+            Task.immediate { @MainActor [controller] in await controller.unloadEngine() }
         }
-        if prefs != preferences {
-            let clipboardChanged = prefs.restoreClipboard != preferences.restoreClipboard
-            preferences = prefs
-            prefs.save()
-            if clipboardChanged { applyInserterOptions() }
-        }
-        if accepted.modelIdleRelease != old.modelIdleRelease { restartIdleCountdown() }
-        log.notice("设置已更新：\(self.settingsSummary, privacy: .public)")
     }
 
-    /// 当前设置的一行摘要，写日志和调试用。
-    var settingsSummary: String {
-        let idle = controller.settings.session.idleUnloadAfter.map { "\(Int($0))秒" } ?? "从不"
-        return "引擎=\(settingsValues.selectedEngineID) 闲置释放=\(idle) 浮窗位置=\(panelPosition.rawValue) 快捷键=\(hotkeyConfig.summary) 恢复剪贴板=\(preferences.restoreClipboard)"
+    private var defaultsDomainForTest: String? {
+        #if DEBUG
+            return DebugDictation.preferencesDomain
+        #else
+            return nil
+        #endif
     }
 
-    private func applyInserterOptions() {
-        var options = TextInserter.Options()
-        options.restoreClipboard = preferences.restoreClipboard
-        let inserter = inserter
-        Task { await inserter.setOptions(options) }
-    }
-
-    /// 改了闲置时长后按新值重新计时。控制器只在会话结束时排一次释放，这里补上"改了立即生效"：
-    /// 模型加载着、又没有会话时，从现在起按新时长计时。
-    // TODO(实现方): 控制器里已经排好的那一次计时从外面取消不了，所以把时长改长或改成"从不"时，
-    //   旧的那一次仍会按旧时长释放一回（之后都按新值）。在 VoiceCore 的 settings.didSet 里重新排一次即可根治。
-    private func restartIdleCountdown() {
-        idleOverrideTask?.cancel()
-        idleOverrideTask = nil
-        guard controller.phase == .idle, controller.engineState == .ready,
-              let seconds = controller.settings.session.idleUnloadAfter else { return }
-        idleOverrideTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled, let self, self.controller.phase == .idle else { return }
-            await self.controller.unloadEngine()
-        }
+    func prepareToQuit() {
+        guard !isQuitting else { return }
+        isQuitting = true
+        cancelPendingStart()
+        setInputMeter(false)
+        placementTask?.cancel()
+        hotkeys.suspend()
+        controller.shutdown()
+        panelModel.previewText = ""
+        panelModel.stage = .idle
+        panel.hide()
+        #if DEBUG
+            if DebugDictation.isIsolated {
+                testTarget.clear()
+                defaults.removePersistentDomain(forName: DebugDictation.preferencesDomain)
+            }
+        #endif
     }
 
     /// 首次引导标记为已弹出过。
     func markOnboardingShown() {
         guard !preferences.onboardingShown else { return }
         preferences.onboardingShown = true
-        preferences.save()
+        preferences.save(to: defaults)
     }
 
     func refreshModelStatus() {
         Task {
             let status = await Task.detached(priority: .utility) {
-                Dictionary(uniqueKeysWithValues: EngineSetup.choices.map { ($0.choice, EngineSetup.isInstalled($0.choice)) })
+                Dictionary(uniqueKeysWithValues: [EngineChoice.primary, .lightweight].map { ($0, EngineSetup.isInstalled($0)) })
             }.value
             modelInstalled = status
             showOnboardingIfNeeded()
@@ -399,17 +624,78 @@ final class AppModel {
         onboardingChecked = true
         guard !preferences.onboardingShown else { return }
         let missingPermission = permissions.microphone != .granted || permissions.accessibility != .granted
-        let missingModel = modelInstalled[controller.settings.engine] == false
-        guard missingPermission || missingModel else { return }
+        #if DEBUG
+            guard !DebugDictation.isIsolated else { return }
+        #endif
+        guard missingPermission else { return }
         markOnboardingShown()
-        log.notice("首次启动：缺权限=\(missingPermission) 缺模型=\(missingModel)，打开首次引导")
         windows.show(.onboarding)
     }
 
-    /// 取系统默认输入设备的名字（设置里"系统默认"后面显示）。只查名字，不打开设备、不触发权限询问。
-    private func refreshDefaultMicrophone() {
-        Task {
-            defaultMicrophoneName = await Task.detached(priority: .utility) { DefaultMicrophone.name() }.value
+    /// 刷新设备列表和默认设备名。仅查询设备属性。
+    func refreshMicrophones() {
+        #if DEBUG
+            if DebugDictation.isIsolated {
+                microphones = [MicrophoneOption(id: "fixture-input", name: "隔离测试麦克风")]
+                defaultMicrophoneName = "隔离测试麦克风"
+                return
+            }
+        #endif
+        microphoneCatalogTask?.cancel()
+        microphoneCatalogTask = Task {
+            let devices = await MicrophoneAudioSource.inputDevices()
+            guard !Task.isCancelled else { return }
+            microphones = devices.map { MicrophoneOption(id: $0.id, name: $0.name) }
+            defaultMicrophoneName = devices.first(where: \.isSystemDefault)?.name
+        }
+    }
+
+    private func updateInputDevice(_ id: String?) {
+        setInputMeter(false)
+        let previous = inputDeviceTask
+        inputDeviceTask = Task {
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            await microphone.setInputDeviceID(id)
+            guard !Task.isCancelled else { return }
+            inputDeviceTask = nil
+        }
+        previous?.cancel()
+    }
+
+    /// 只有用户主动打开电平检查并且已授权时，设置页才打开输入。
+    func setInputMeter(_ enabled: Bool) {
+        inputMeterTask?.cancel()
+        inputMeterTask = nil
+        inputTestLevel = 0
+        inputMeterEnabled = false
+        inputTestIssue = nil
+        guard enabled, !isResetting, !isQuitting else { return }
+        #if DEBUG
+            guard !DebugDictation.isIsolated else {
+                inputTestIssue = "隔离测试使用合成音频。"
+                return
+            }
+        #endif
+        guard Permissions.status(of: .microphone) == .granted else {
+            inputTestIssue = String(localized: "检查输入电平需要麦克风权限。")
+            return
+        }
+        inputMeterEnabled = true
+        inputMeterTask = Task {
+            do {
+                let levels = try await microphone.inputLevels()
+                for await level in levels {
+                    guard !Task.isCancelled else { return }
+                    inputTestLevel = level
+                }
+            } catch {
+                if !Task.isCancelled { inputTestIssue = String(localized: "无法读取输入电平，请检查所选设备。") }
+            }
+            guard !Task.isCancelled else { return }
+            inputTestLevel = 0
+            inputMeterEnabled = false
+            inputMeterTask = nil
         }
     }
 
@@ -431,37 +717,32 @@ final class AppModel {
                             level: controller.audioLevel, duration: controller.recordedDuration)
         }
         Task { [weak self] in
-            var last: SessionSnapshot?
+            var lastEngine: VoiceCore.EngineState?
             for await snapshot in snapshots {
                 guard let self else { return }
-                self.apply(snapshot, previous: last)
-                last = snapshot
+                self.apply(snapshot, previousEngine: lastEngine)
+                lastEngine = snapshot.engine
             }
         }
     }
 
-    private func apply(_ s: SessionSnapshot, previous: SessionSnapshot?) {
-        panelModel.previewText = s.preview
+    private func apply(_ s: SessionSnapshot, previousEngine: VoiceCore.EngineState?) {
+        if s.phase == controller.phase {
+            panelModel.previewText = s.phase == .recording || s.phase == .finishing || s.phase == .transcribing ? s.preview : ""
+        }
         panelModel.audioLevel = s.level
         panelModel.recordedDuration = s.duration
         panelModel.engineStatus = switch s.engine {
         case .unloaded: .unloaded
         case .loading: .loading
         case .ready: .ready
-        case let .failed(reason): .failed(reason)
+        case .failed: .failed
         }
-        if previous?.engine != s.engine { engineStateChanged(s.engine) }
-        if s.phase != observedPhase {
+        if previousEngine != s.engine { engineStateChanged(s.engine) }
+        if s.phase != observedPhase, s.phase == controller.phase {
             observedPhase = s.phase
             phaseChanged(s.phase)
-        }
-        if previous?.phase != s.phase || previous?.preview != s.preview || previous?.engine != s.engine {
-            let preview = s.preview
-            if scriptedRunActive {
-                sessionLog.notice("会话：阶段=\(String(describing: s.phase), privacy: .public) 引擎=\(String(describing: s.engine), privacy: .public) 已录=\(String(format: "%.1f", s.duration), privacy: .public)秒 预览=\(preview, privacy: .public)")
-            } else {
-                sessionLog.notice("会话：阶段=\(String(describing: s.phase), privacy: .public) 引擎=\(String(describing: s.engine), privacy: .public) 已录=\(String(format: "%.1f", s.duration), privacy: .public)秒 预览=\(preview.count)字")
-            }
+            sessionLog.notice("会话阶段变化：\(s.phase.logLabel, privacy: .public)")
         }
     }
 
@@ -469,42 +750,44 @@ final class AppModel {
     private func engineStateChanged(_ state: VoiceCore.EngineState) {
         switch state {
         case .loading:
-            if memoryBaseline == nil { memoryBaseline = ProcessMemory.footprint() }
+            if engineMemoryBaseline == nil { engineMemoryBaseline = ProcessMemory.footprint() }
         case .ready:
             engineWasLoaded = true
             refreshEngineMemory()
         case .unloaded:
             if engineWasLoaded { log.notice("模型已从内存释放") }
             engineMemoryBytes = nil
-            memoryBaseline = nil
-            idleOverrideTask?.cancel()
-            idleOverrideTask = nil
+            engineMemoryBaseline = nil
         case .failed:
             engineMemoryBytes = nil
-            memoryBaseline = nil
+            engineMemoryBaseline = nil
         }
     }
 
     /// 模型占用 ≈ 进程现在的内存 − 加载前的内存。只是约数（含识别时的缓存），加载前没量到就不报。
     private func refreshEngineMemory() {
-        guard controller.engineState == .ready, let baseline = memoryBaseline,
+        guard controller.engineState == .ready, let baseline = engineMemoryBaseline,
               let now = ProcessMemory.footprint() else { return }
         engineMemoryBytes = max(0, now - baseline)
     }
 
     private func phaseChanged(_ phase: SessionPhase) {
         // 录音、处理、失败期间才接管 Esc（送达阶段不能取消）。
-        hotkeys.setEscapeCapture(phase.isCancellable)
+        #if DEBUG
+            if !DebugDictation.isIsolated { hotkeys.setEscapeCapture(phase.isCancellable) }
+        #else
+            hotkeys.setEscapeCapture(phase.isCancellable)
+        #endif
         switch phase {
         case .idle:
             // 送达的提示由 sessionEnded 设置，浮窗自己停一会儿再收起；其余情况直接收起。
             switch panelModel.stage {
-            case .delivered, .cancelled: break
+            case .delivered, .emptyResult, .cancelled: break
             default: panelModel.stage = .idle
             }
+            applyPendingEngineChange()
         case .recording:
-            idleOverrideTask?.cancel()
-            idleOverrideTask = nil
+            microphonePermissionIssue = false
             placePanelForNewSession()
             panelModel.stage = .recording
         case .finishing, .transcribing, .delivering:
@@ -518,41 +801,63 @@ final class AppModel {
             case .recognition: .recognition
             case .delivery: .delivery
             }
-            panelModel.stage = .failed(kind: kind, message: failure.message, canRetry: failure.canRetry)
+            let title = failure.kind == .delivery ? deliveryFailureTitle : failureTitle(failure.kind)
+            panelModel.stage = .failed(kind: kind, message: title, canRetry: failure.canRetry)
         }
     }
 
     private func sessionEnded(_ event: SessionEvent) {
-        sessionEndCount += 1
-        lastSessionEvent = event
+        #if DEBUG
+            if scriptedRunActive, scriptedEvent == nil { scriptedEvent = event }
+        #endif
+        panelModel.previewText = ""
         switch event {
-        case let .delivered(text, method):
-            // 停多久再收起由浮窗界面定（"已输入"600 毫秒、"已复制"2.4 秒），收起后经 panelClosed 回到空闲。
+        case let .delivered(method):
+            deliveryBlockReason = nil
+            let outcome = deliveryPolicy.lastOutcome
+            deliveryPolicy.lastOutcome = nil
             if method == .copiedToClipboard {
-                let reason = if case let .copiedToClipboard(r) = deliveryPolicy.lastOutcome { r.userFacingText } else { "" }
+                let reason: HUDCopyReason = switch outcome {
+                case .copiedToClipboard(.markedText): .finishComposing
+                case .copiedToClipboard(.targetChanged): .confirmLocation
+                default: .standard
+                }
                 panelModel.stage = .delivered(.copiedToClipboard(reason: reason))
             } else {
                 panelModel.stage = .delivered(.inserted)
             }
             refreshEngineMemory()
-            sessionLog.notice("会话结束：已送达 \(text.count) 字，方式=\(String(describing: method), privacy: .public) 详情=\(String(describing: self.deliveryPolicy.lastOutcome), privacy: .public)")
+            sessionLog.notice("会话结束：已送达，方式=\(String(describing: method), privacy: .public)")
         case .emptyResult:
-            // TODO(实现方): 没识别到文字时给一个轻提示（VoiceUI 里还没有对应的界面）。
-            panelModel.stage = .idle
+            panelModel.stage = .emptyResult
             sessionLog.notice("会话结束：没有识别到文字")
         case .cancelled:
-            // 浮窗在屏幕上时等它收起动画放完再回到空闲；不在屏幕上就直接回。
+            deliveryBlockReason = nil
+            placementTask?.cancel()
+            placementTask = nil
             panelModel.stage = panel.isVisible ? .cancelled : .idle
             sessionLog.notice("会话结束：已取消")
         case let .failed(failure):
-            sessionLog.notice("会话失败：\(String(describing: failure.kind), privacy: .public) \(failure.message, privacy: .public) 可重试=\(failure.canRetry)")
+            if case let .blocked(reason) = deliveryPolicy.lastOutcome { deliveryBlockReason = reason }
+            deliveryPolicy.lastOutcome = nil
+            sessionLog.notice("会话失败：\(String(describing: failure.kind), privacy: .public)，可重试=\(failure.canRetry)")
         }
     }
 
-    /// 浮窗收起动画放完（窗口已撤掉）。送达、取消后的阶段到这里才回到空闲。
+    private var deliveryFailureTitle: String {
+        switch deliveryBlockReason {
+        case .secureInput: String(localized: "请切换到普通输入框后重试")
+        case .clipboardUnavailable: String(localized: "剪贴板暂时无法借用")
+        case .deliveryUncertain: String(localized: "请核对输入框后重试")
+        default: failureTitle(.delivery)
+        }
+    }
+
     private func panelClosed() {
         switch panelModel.stage {
-        case .delivered, .cancelled: panelModel.stage = .idle
+        case .delivered, .emptyResult, .cancelled:
+            panelModel.previewText = ""
+            panelModel.stage = .idle
         default: break
         }
     }
@@ -580,13 +885,14 @@ final class AppModel {
         panelModel.placementReady = false
         let preference = panelPosition
         #if DEBUG
-            let override = debugCaretOverride
-        #else
-            let override: CGRect? = nil
+            if DebugDictation.isIsolated {
+                applyPanelLayout(caretRect: debugCaretOverride)
+                return
+            }
         #endif
         placementTask = Task { [weak self] in
             let started = ContinuousClock.now
-            let lookup: CaretLookup = if let override { .found(override) } else { await CaretLocator.lookup() }
+            let lookup = await CaretLocator.lookup()
             guard let self, !Task.isCancelled else { return }
             let screens = NSScreen.screens.map(\.frame)
             // 光标框是否可用（有高度、不过大、在某块屏幕上）沿用 SystemKit 的判断。
@@ -595,8 +901,7 @@ final class AppModel {
             self.placementTask = nil
             self.applyPanelLayout(caretRect: caretRect)
             let ms = Int((ContinuousClock.now - started) / .milliseconds(1))
-            self.lastCaretLookup = "\(lookup) → \(self.panelModel.placement.rawValue)，\(ms) 毫秒"
-            self.log.notice("浮窗位置：取光标=\(String(describing: lookup), privacy: .public) 摆法=\(self.panelModel.placement.rawValue, privacy: .public) 窗口框=\(NSStringFromRect(self.panel.explicitFrame ?? .zero), privacy: .public) 耗时=\(ms)毫秒")
+            self.log.notice("浮窗位置：\(self.panelModel.placement.rawValue, privacy: .public)，耗时=\(ms)毫秒")
         }
     }
 
@@ -612,14 +917,21 @@ final class AppModel {
     }
 
     #if DEBUG
-        /// 调试：拿这个矩形冒充文字光标框（本机没授辅助功能时，用它看"跟随光标"的摆法）。nil 为不冒充。
-        @ObservationIgnored var debugCaretOverride: CGRect?
+        @ObservationIgnored private var debugCaretOverride: CGRect?
 
-        /// 调试：不经会话，直接让浮窗显示某个状态（截图自查用）。再发 `hud.hide` 收起。
+        func debugSetCaret(_ name: String) {
+            guard DebugDictation.isIsolated, let frame = NSScreen.main?.visibleFrame else { return }
+            switch name {
+            case "above": debugCaretOverride = CGRect(x: frame.midX, y: frame.minY + 10, width: 2, height: 18)
+            case "below": debugCaretOverride = CGRect(x: frame.midX, y: frame.midY, width: 2, height: 18)
+            default: debugCaretOverride = nil
+            }
+        }
+
         func debugShowPanel(_ sample: String) {
-            guard controller.phase == .idle else { return }
+            guard DebugDictation.isIsolated, controller.phase == .idle else { return }
             let short = "今天下午三点在三楼会议室"
-            let long = "今天下午三点在三楼会议室讨论语音输入法的发布计划，请大家准时参加，会后把纪要发到群里。"
+            let long = "今天下午三点在三楼会议室讨论语音输入法的发布计划，请大家准时参加。"
             placePanelForNewSession()
             panelModel.engineStatus = .ready
             panelModel.previewText = ""
@@ -632,17 +944,19 @@ final class AppModel {
             case "previewLong": panelModel.previewText = long; panelModel.stage = .recording
             case "processing": panelModel.previewText = short; panelModel.stage = .processing
             case "typed": panelModel.stage = .delivered(.inserted)
-            case "copied": panelModel.stage = .delivered(.copiedToClipboard(reason: ""))
-            case "failed": panelModel.stage = .failed(kind: .recognition, message: "识别失败", canRetry: true)
-            case "micLost": panelModel.stage = .failed(kind: .microphoneInterrupted, message: "麦克风断开", canRetry: true)
+            case "copied": panelModel.stage = .delivered(.copiedToClipboard(reason: .standard))
+            case "copiedComposing": panelModel.stage = .delivered(.copiedToClipboard(reason: .finishComposing))
+            case "copiedTarget": panelModel.stage = .delivered(.copiedToClipboard(reason: .confirmLocation))
+            case "empty": panelModel.stage = .emptyResult
+            case "failed": panelModel.stage = .failed(kind: .recognition, message: "", canRetry: true)
+            case "micLost": panelModel.stage = .failed(kind: .microphoneInterrupted, message: "", canRetry: true)
             default: panelModel.stage = .idle
             }
         }
 
-        static let debugPanelSamples = ["loading", "listening", "preview", "previewLong", "processing", "typed", "copied",
-                                        "failed", "micLost", "hide"]
+        static let debugPanelSamples = ["loading", "listening", "preview", "previewLong", "processing", "typed", "copied", "copiedComposing", "copiedTarget",
+                                        "empty", "failed", "micLost", "hide"]
 
-        /// 调试：强制应用的外观（截图自查浅色、深色用），不改系统设置。
         func debugSetAppearance(_ name: String) {
             NSApp.appearance = switch name {
             case "light": NSAppearance(named: .aqua)
@@ -650,57 +964,170 @@ final class AppModel {
             default: nil
             }
         }
+
+        var settingsSummary: String {
+            "选定引擎=\(settingsValues.selectedEngineID) 实际引擎=\(activeEngineChoice) 引擎已加载=\(controller.engineState == .ready) 闲置=\(settingsValues.modelIdleRelease.rawValue) 阶段=\(controller.phase.logLabel) 权限=\(permissions) 临时复制=\(preferences.temporaryClipboardOnly) 快捷键=\(hotkeyConfig.summary) 快捷键问题=\(hotkeyError != nil)"
+        }
+
+        func debugCheckSettings() async {
+            guard DebugDictation.isIsolated, controller.phase == .idle, !isResetting, !isQuitting else { return }
+            let old = Data("""
+                {"restoreClipboard":false,"preloadModel":true,"launchAtLogin":true,"punctuation":"fullWidth",
+                 "microphoneID":"fixture-microphone","onboardingShown":true}
+                """.utf8)
+            defaults.set(old, forKey: AppPreferences.key)
+            let prefs = AppPreferences.load(from: defaults)
+            var migrated = VoiceSettings.default
+            SettingsBridge.migratePreferences(&migrated, store: settingsStore, preferences: prefs, defaults: defaults)
+            let rewritten = defaults.data(forKey: AppPreferences.key)
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let migrationOK = !prefs.temporaryClipboardOnly && prefs.microphoneID == "fixture-microphone"
+                && prefs.onboardingShown && rewritten?["restoreClipboard"] == nil && rewritten?["preloadModel"] == nil
+                && rewritten?["launchAtLogin"] == nil && rewritten?["punctuation"] == nil
+                && settingsStore.load().textProcessing.punctuation == .fullWidth
+
+            var changed = settingsValues
+            changed.temporaryClipboardOnly = true
+            changed.hudPosition = .aboveDock
+            changed.text.replacements = [.init(from: "样本甲", to: "样本乙")]
+            updateSettings(changed)
+            let settingsOK = AppPreferences.load(from: defaults).temporaryClipboardOnly
+                && settingsStore.load().textProcessing.replacements.count == 1 && panelPosition == .bottom
+            resetAppData()
+            let deadline = ContinuousClock.now + .seconds(3)
+            while isResetting, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(20)) }
+            let resetOK = !isResetting && (defaults.persistentDomain(forName: DebugDictation.preferencesDomain) ?? [:]).isEmpty
+                && !settingsValues.temporaryClipboardOnly && settingsValues.text.replacements.isEmpty
+                && settingsValues.modelIdleRelease == .seconds30 && activeEngineChoice == .primary
+            let cache = await Task.detached { DebugSettingsCheck.legacyCacheRemoval() }.value
+            DebugDictation.log.notice("隔离设置检查：偏好迁移=\(migrationOK) 设置落盘=\(settingsOK) 清空=\(resetOK) 旧缓存=\(cache.removed) 链接防护=\(cache.blockedLink)")
+        }
+
+        func debugCheckStartDuringTransition() async {
+            guard DebugDictation.isIsolated, !scriptedRunActive, !isQuitting, controller.phase == .idle else { return }
+            scriptedRunActive = true
+            scriptedEvent = nil
+            let initialChoice = controller.settings.engine
+            let oldUnload = DebugStepGate()
+            let newLoad = DebugStepGate()
+            let priorClipboard = DebugStepGate()
+            let old = DebugGatedEngine(model: .qwen3ASR1_7B8bit, unloadGate: oldUnload)
+            let next = DebugGatedEngine(model: EngineModel(id: "simulated", displayName: "隔离测试", approximateBytes: 0),
+                                        loadGate: newLoad)
+            defer {
+                scriptedRunActive = false
+                scriptedEvent = nil
+                testReplacementEngine = nil
+                if controller.phase != .idle { cancelSession() }
+                testTarget.clear()
+                chooseEngine(initialChoice)
+            }
+            await controller.replaceEngine(old)
+            await deliveryPolicy.clipboardCleanup?.value
+            deliveryPolicy.clipboardCleanup = Task { await priorClipboard.wait() }
+            testReplacementEngine = next
+            testTarget.open()
+            await scriptedInput.setSamples(Array(repeating: 0.5, count: SpeechAudio.sampleRate))
+            chooseEngine(.simulated)
+            requestRecording()
+            let installedImmediately = controller.phase == .recording && controller.engine === next
+
+            let capturedWhileUnloading = await debugWait {
+                let unloading = await oldUnload.hasWaiter
+                return unloading && controller.recordedDuration > 0
+            }
+            await oldUnload.allow()
+            let capturedWhileLoading = await debugWait {
+                let loading = await newLoad.hasWaiter
+                return loading && controller.recordedDuration >= 0.2
+            }
+            controller.stop()
+            await newLoad.allow()
+            let heldDelivery = await debugWait {
+                let cleaning = await priorClipboard.hasWaiter
+                return cleaning && controller.phase == .delivering && scriptedEvent == nil && testTarget.deliveries == 0
+            }
+            await priorClipboard.allow()
+            deliveryPolicy.clipboardCleanup = nil
+            let delivered = await debugWait { scriptedEvent == .delivered(.inserted) && testTarget.deliveries == 1 }
+            let keptFirstSample = await next.keptFirstSample
+            DebugDictation.log.notice("隔离开头检查：立即录音=\(installedImmediately) 卸载中录音=\(capturedWhileUnloading) 加载中录音=\(capturedWhileLoading) 送达等恢复=\(heldDelivery) 首样未丢=\(keptFirstSample) 单次送达=\(delivered)")
+        }
+
+        private func debugWait(_ predicate: () async -> Bool) async -> Bool {
+            let expiry = ContinuousClock.now + .seconds(3)
+            while !isQuitting, ContinuousClock.now < expiry {
+                if await predicate() { return true }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            return false
+        }
+
+        func runScriptedSession(_ samples: [Float]) async {
+            guard DebugDictation.isIsolated, !scriptedRunActive, !isQuitting, !isResetting, controller.phase == .idle else { return }
+            scriptedRunActive = true
+            scriptedEvent = nil
+            defer {
+                scriptedEvent = nil
+                scriptedRunActive = false
+                testTarget.clear()
+            }
+            guard !isQuitting, !isResetting, controller.phase == .idle else { return }
+            testTarget.open()
+            await scriptedInput.setSamples(samples)
+            guard !isQuitting, !isResetting else {
+                await scriptedInput.discardQueuedSamples()
+                return
+            }
+            let start = ContinuousClock.now
+            requestRecording()
+            try? await Task.sleep(for: .seconds(Double(samples.count) / 16_000 + 0.3))
+            if scriptedEvent == nil { controller.stop() }
+            let stop = ContinuousClock.now
+            while !isQuitting, scriptedEvent == nil, ContinuousClock.now - stop < .seconds(60) {
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+            let delivered = scriptedEvent == .delivered(.inserted)
+            let elapsed = Int((ContinuousClock.now - start) / .milliseconds(1))
+            DebugDictation.log.notice("隔离合成听写完成：已送达=\(delivered)，耗时=\(elapsed)毫秒")
+            if !delivered { controller.cancel() }
+            await scriptedInput.discardQueuedSamples()
+            try? await Task.sleep(for: .milliseconds(600))
+        }
     #endif
+}
 
-    // MARK: - 调试
-
-    func setDebugResult(_ text: String) { lastDebugResult = text }
-
-    /// 合成语音调试的结果。
-    struct ScriptedRunResult {
-        var event: SessionEvent?
-        var stage: PanelStage
-        var deliveredText: String?
-        var summary: String
-    }
-
-    /// 用一段样本代替麦克风跑一次完整会话：开始 → 送完样本后按结束 → 等会话结束。只在调试入口用。
-    func runScriptedSession(_ samples: [Float]) async -> ScriptedRunResult {
-        switch controller.phase {
-        case .idle, .failed: break
-        default: return ScriptedRunResult(stage: panelModel.stage, summary: "已有会话在进行，没有开始")
+/// 只记录阶段，不把错误详情连同会话状态写进日志。
+private extension SessionPhase {
+    var logLabel: String {
+        switch self {
+        case .idle: "空闲"
+        case .recording: "录音"
+        case .finishing: "收尾"
+        case .transcribing: "识别"
+        case .delivering: "送达"
+        case .failed: "失败"
         }
-        scriptedRunActive = true
-        defer { scriptedRunActive = false }
-        await audio.useScriptForNextStart(samples)
-        let endsBefore = sessionEndCount
-        let started = ContinuousClock.now
-        controller.start()
-        try? await Task.sleep(for: .seconds(Double(samples.count) / 16_000 + 0.3))
-        // 期间被取消或失败过就不再按结束，免得停掉之后别人开始的新会话。
-        if sessionEndCount == endsBefore { controller.stop() }
-        let stopped = ContinuousClock.now
-        // 等会话结束（送达、空结果、取消或失败），最多 60 秒。
-        while sessionEndCount == endsBefore, ContinuousClock.now - stopped < .seconds(60) {
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-        let total = ContinuousClock.now - started
-        let afterStop = ContinuousClock.now - stopped
-        let ms = { (d: Duration) in Int(d / .milliseconds(1)) }
-        guard sessionEndCount != endsBefore, let event = lastSessionEvent else {
-            return ScriptedRunResult(stage: panelModel.stage, summary: "60 秒内没有结束，阶段=\(controller.phase)")
-        }
-        let text: String? = if case let .delivered(t, _) = event { t } else { nil }
-        let summary = "\(event)，按结束到出结果 \(ms(afterStop)) 毫秒（含尾音 \(controller.settings.session.tailDuration) 秒），全程 \(ms(total)) 毫秒，浮窗=\(panelModel.stage)"
-        return ScriptedRunResult(event: event, stage: panelModel.stage, deliveredText: text, summary: summary)
     }
 }
 
-/// 送达方式和最近一次送达结果。送达适配器在后台调用，经主线程读写这里。
 @MainActor
 private final class DeliveryPolicy {
-    /// 默认粘贴。缺辅助功能权限、安全输入框时由 TextInserter 自己退回剪贴板并给出原因，这里不预先降级。
-    // TODO(实现方): 设置里加"只复制到剪贴板"开关时改这里。
     var method: TextInserter.Method = .paste
     var lastOutcome: TextInserter.Outcome?
+    var clipboardCleanup: Task<Void, Never>?
+}
+
+
+/// 音频无需等待剪贴板恢复。只有后一次结果真正送达前，才让上一次恢复先完成。
+private struct ClipboardOrderedDelivery: TextDelivering {
+    let target: any TextDelivering
+    let pendingCleanup: @MainActor @Sendable () -> Task<Void, Never>?
+
+    func deliver(_ text: String) async throws -> DeliveryMethod {
+        let cleanup = await pendingCleanup()
+        await cleanup?.value
+        try Task.checkCancellation()
+        return try await target.deliver(text)
+    }
 }

@@ -124,9 +124,8 @@ public struct TextProcessingSettings: Equatable, Codable, Sendable {
 public struct SettingsValues: Equatable, Sendable {
     // 通用
     public var hudPosition: HUDPositionPreference
-    public var restoreClipboard: Bool
+    public var temporaryClipboardOnly: Bool
     public var launchAtLogin: Bool
-    public var preloadModel: Bool
     // 识别与输入
     public var selectedEngineID: String
     /// 模型闲置多久后释放内存。
@@ -138,9 +137,8 @@ public struct SettingsValues: Equatable, Sendable {
     public var text: TextProcessingSettings
 
     public init(hudPosition: HUDPositionPreference = .followCaret,
-                restoreClipboard: Bool = true,
+                temporaryClipboardOnly: Bool = false,
                 launchAtLogin: Bool = false,
-                preloadModel: Bool = true,
                 selectedEngineID: String = "",
                 modelIdleRelease: ModelIdleRelease = .default,
                 hotkeys: HotkeySettings = .default,
@@ -148,9 +146,8 @@ public struct SettingsValues: Equatable, Sendable {
                 text: TextProcessingSettings = TextProcessingSettings())
     {
         self.hudPosition = hudPosition
-        self.restoreClipboard = restoreClipboard
+        self.temporaryClipboardOnly = temporaryClipboardOnly
         self.launchAtLogin = launchAtLogin
-        self.preloadModel = preloadModel
         self.selectedEngineID = selectedEngineID
         self.modelIdleRelease = modelIdleRelease
         self.hotkeys = hotkeys
@@ -166,8 +163,13 @@ public struct SettingsStatus: Equatable, Sendable {
     public var systemDefaultMicrophoneName: String
     /// 当前输入电平 0…1（只在"识别与输入"页显示时需要更新）。
     public var inputLevel: Double
+    public var inputMeterEnabled: Bool
+    public var inputTestIssue: String?
     public var permissions: [PermissionItem]
     public var appVersion: String
+    public var loginItemIssue: String?
+    public var loginItemBusy: Bool
+    public var resetIssue: String?
     /// 快捷键现在为什么不能用（被系统占用、组合无效、缺权限只能退回组合键等），一句话；能用时为 nil。
     /// 显示在设置"快捷键"分组里，紧挨着当前快捷键。三种方式全关时界面自己会提示，不用传。
     public var hotkeyIssue: String?
@@ -175,15 +177,22 @@ public struct SettingsStatus: Equatable, Sendable {
     public var thirdPartyNotices: [ThirdPartyNotice]
 
     public init(engines: [EngineOption] = [], microphones: [MicrophoneOption] = [], systemDefaultMicrophoneName: String = "",
-                inputLevel: Double = 0, permissions: [PermissionItem] = [], appVersion: String = "",
+                inputLevel: Double = 0, inputMeterEnabled: Bool = false, inputTestIssue: String? = nil,
+                permissions: [PermissionItem] = [], appVersion: String = "",
+                loginItemIssue: String? = nil, loginItemBusy: Bool = false, resetIssue: String? = nil,
                 hotkeyIssue: String? = nil, thirdPartyNotices: [ThirdPartyNotice] = [])
     {
         self.engines = engines
         self.microphones = microphones
         self.systemDefaultMicrophoneName = systemDefaultMicrophoneName
         self.inputLevel = inputLevel
+        self.inputMeterEnabled = inputMeterEnabled
+        self.inputTestIssue = inputTestIssue
         self.permissions = permissions
         self.appVersion = appVersion
+        self.loginItemIssue = loginItemIssue
+        self.loginItemBusy = loginItemBusy
+        self.resetIssue = resetIssue
         self.hotkeyIssue = hotkeyIssue
         self.thirdPartyNotices = thirdPartyNotices
     }
@@ -199,8 +208,7 @@ public struct SettingsStatus: Equatable, Sendable {
 /// 设置里能点开的外部链接。
 public enum SettingsLink: Sendable {
     case website
-    /// 不再使用：第三方声明改成设置窗口里的一页，内容走 `SettingsStatus.thirdPartyNotices`。留着只为 App 现有的 switch 能编译。
-    case acknowledgements
+
 }
 
 /// 设置窗口的回调。
@@ -208,33 +216,27 @@ public enum SettingsLink: Sendable {
 public struct SettingsActions {
     /// 请求某项权限：还没问过的直接问，被拒绝过的由 App 打开对应的系统设置页。
     public var requestPermission: (PermissionKind) -> Void
-    /// "识别与输入"页出现 / 消失：App 据此开关输入电平的监测。
-    public var setLevelMonitoring: (Bool) -> Void
+    public var setInputMeter: (Bool) -> Void
+    public var setShortcutCapture: (Bool) -> Bool
+    public var resetData: () -> Void
     public var showOnboarding: () -> Void
     public var open: (SettingsLink) -> Void
 
     public init(requestPermission: @escaping (PermissionKind) -> Void = { _ in },
-                setLevelMonitoring: @escaping (Bool) -> Void = { _ in },
+                setInputMeter: @escaping (Bool) -> Void = { _ in },
+                setShortcutCapture: @escaping (Bool) -> Bool = { _ in true },
+                resetData: @escaping () -> Void = {},
                 showOnboarding: @escaping () -> Void = {},
                 open: @escaping (SettingsLink) -> Void = { _ in })
     {
         self.requestPermission = requestPermission
-        self.setLevelMonitoring = setLevelMonitoring
+        self.setInputMeter = setInputMeter
+        self.setShortcutCapture = setShortcutCapture
+        self.resetData = resetData
         self.showOnboarding = showOnboarding
         self.open = open
     }
-    /// 旧写法：带下载回调。模型随安装包自带，应用里没有下载（D25），两个下载回调会被忽略。
-    @available(*, deprecated, message: "模型随安装包自带，没有下载（D25）。去掉 downloadEngine、cancelDownload 两个参数")
-    public init(downloadEngine _: @escaping (String) -> Void,
-                cancelDownload _: @escaping (String) -> Void = { _ in },
-                requestPermission: @escaping (PermissionKind) -> Void = { _ in },
-                setLevelMonitoring: @escaping (Bool) -> Void = { _ in },
-                showOnboarding: @escaping () -> Void = {},
-                open: @escaping (SettingsLink) -> Void = { _ in })
-    {
-        self.init(requestPermission: requestPermission, setLevelMonitoring: setLevelMonitoring,
-                  showOnboarding: showOnboarding, open: open)
-    }
+
 }
 
 /// 设置窗口的页。

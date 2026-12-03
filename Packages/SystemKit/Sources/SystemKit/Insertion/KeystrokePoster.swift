@@ -33,7 +33,7 @@ enum KeystrokePoster {
 
     /// 发送一次 ⌘V（按下、松开）。可在任意线程调用。
     /// 返回 false 表示事件无法创建。注意：没有辅助功能权限时系统会静默丢弃事件，这里无法察觉，调用方要先查权限。
-    static func postPaste(keyCode: CGKeyCode) -> Bool {
+    static func postPaste(keyCode: CGKeyCode, to pid: pid_t) -> Bool {
         let source = CGEventSource(stateID: .combinedSessionState)
         guard let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
@@ -41,8 +41,8 @@ enum KeystrokePoster {
         // 显式只带 ⌘，避免用户此刻还按着的其他修饰键（如按住说话的右 ⌥）混进来变成别的快捷键。
         down.flags = .maskCommand
         up.flags = .maskCommand
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
+        down.postToPid(pid)
+        up.postToPid(pid)
         return true
     }
 }

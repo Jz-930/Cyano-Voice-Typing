@@ -1,21 +1,38 @@
 #!/bin/zsh
-# 向运行中的开发版发送调试指令（Darwin 通知，只在 Debug 构建里生效），并打印随后 3 秒内的应用日志。
-# 用法：Tools/system/debug.sh <指令>
-# 指令：shortPaste shortAccessibility longPaste clipboardOnly
-#       hotkeyDefault hotkeyComboOnly hotkeySystemReserved status
-#       request.microphone request.accessibility request.inputMonitoring
-#       toggle cancel retry synthDictation engine.primary engine.lightweight engine.simulated
-#       position.followCaret position.bottom idle.30 idle.60 idle.300 idle.never
-#       hud.loading hud.listening hud.preview hud.previewLong hud.processing hud.typed hud.copied
-#       hud.failed hud.micLost hud.hide    （不经会话直接显示浮窗的某个状态）
-#       caret.mouse caret.clear             （拿鼠标位置冒充文字光标，看"跟随光标"的摆法）
-#       window.settings window.onboarding window.close appearance.light appearance.dark appearance.system
-#       menu.open                           （点开菜单栏菜单约 3 秒再自动关上，日志里有菜单窗口编号）
-#       window.click                        （在自己的窗口里点一下，位置先写进 defaults，见 Tools/system/click.sh）
-# 第二个参数是等几秒再看日志（默认 3）；synthDictation 建议 15。
-set -u
-[ $# -ge 1 ] || { sed -n '3,15p' "$0"; exit 1; }
-WAIT="${2:-3}"  # 整数秒
-notifyutil -p "com.cyano.voicetyping.dev.debug.$1"
-sleep "$WAIT"
-/usr/bin/log show --last "$((WAIT + 2))s" --info --debug --style compact --predicate 'subsystem == "com.cyano.voicetyping"' | grep -v "^Timestamp" | tail -20
+# 只向指定 PID 的隔离 Debug 进程发通知，并打印该进程的 Cyano 日志。
+# 用法：Tools/system/debug.sh <PID> <指令> [等待秒数]
+set -eu
+if (( $# < 2 || $# > 3 )); then
+  print -u2 -- "用法：$0 <隔离进程 PID> <指令> [等待秒数]"
+  print -u2 -- "先运行 Tools/system/run.sh Debug --cyano-isolated-test。"
+  exit 2
+fi
+APP_PID="$1"
+ACTION="$2"
+WAIT_SECONDS="${3:-3}"
+if [[ "$APP_PID" != <1-> || "$WAIT_SECONDS" != <0-60> ]]; then
+  print -u2 -- "PID 必须是正整数，等待时间只能为 0—60 秒。"
+  exit 2
+fi
+case "$ACTION" in
+  status|selfCheckSettings|selfCheckRecordingStart|synthDictation|cancel|quit|hotkeySystemReserved|\
+  engine.primary|engine.lightweight|engine.simulated|idle.30|idle.60|idle.never|\
+  hud.loading|hud.listening|hud.preview|hud.previewLong|hud.processing|hud.typed|hud.copied|hud.copiedComposing|hud.copiedTarget|hud.empty|hud.failed|hud.micLost|hud.hide|\
+  caret.above|caret.below|caret.clear|appearance.light|appearance.dark|appearance.system|\
+  window.settings|window.onboarding|window.close)
+    ;;
+  *)
+    print -u2 -- "不支持的隔离指令：$ACTION"
+    exit 2
+    ;;
+esac
+APP_COMMAND=$(/bin/ps -p "$APP_PID" -o command= || :)
+if [[ "$APP_COMMAND" != *"/CyanoVoiceTyping --cyano-isolated-test" ]]; then
+  print -u2 -- "PID $APP_PID 不是以 --cyano-isolated-test 启动的 Cyano 进程。"
+  exit 2
+fi
+/usr/bin/notifyutil -p "com.cyano.voicetyping.dev.debug.$APP_PID.$ACTION"
+/bin/sleep "$WAIT_SECONDS"
+/usr/bin/log show --last "$((WAIT_SECONDS + 2))s" --style compact \
+  --predicate "processIdentifier == $APP_PID AND subsystem == 'com.cyano.voicetyping'" |
+  /usr/bin/tail -20

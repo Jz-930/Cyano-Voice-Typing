@@ -47,9 +47,7 @@ public final class UserDefaultsPanelPlacementStore: PanelPlacementStore {
 /// 尺寸跟随的做法：内容用 `onGeometryChange` 上报自己的理想尺寸，宿主在下一轮主循环再改窗口大小。
 /// 不让 NSHostingView 的约束直接驱动窗口尺寸——那样会在 AppKit 布局过程中改窗口框，
 /// 实测在 macOS 27.2 上触发 "_postWindowNeedsUpdateConstraints" 异常导致崩溃。
-// 跟随文字光标：`CaretLocator` 取光标框、`CaretPlacement` 选锚点，由 App 在每次开始录音时调用 setAnchor。
-// TODO(实现方): 多显示器（插拔、主屏切换、不同缩放）下的定位和记住位置只做了纯逻辑单测，未实机验证；
-//   全屏应用、台前调度、多桌面下的可见性未实测；显示/隐藏动画由界面线定。
+// 跟随文字光标：`CaretLocator` 取光标框，`CaretPlacement` 选锚点；App 在开始新会话时布局。
 @MainActor
 public final class FloatingPanelHost {
     private let panel: NonActivatingPanel
@@ -63,6 +61,9 @@ public final class FloatingPanelHost {
     public private(set) var anchor: PanelAnchor = .default
     /// 调用方直接指定的窗口框；有值时优先于锚点和拖动记住的位置。
     public private(set) var explicitFrame: CGRect?
+
+    /// 显示参数变化后，由调用方按新屏幕重算显式窗口框和内容的对齐方式。
+    public var onScreenParametersChanged: (() -> Void)?
 
     public var isVisible: Bool { panel.isVisible }
     public var frame: CGRect { panel.frame }
@@ -108,7 +109,7 @@ public final class FloatingPanelHost {
             MainActor.assumeIsolated { self?.userMoved() }
         })
         observers.append(nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.reposition() }
+            MainActor.assumeIsolated { self?.screenParametersChanged() }
         })
     }
 
@@ -157,7 +158,6 @@ public final class FloatingPanelHost {
     /// 不用拖动记住的位置，也不往屏幕里挪（内容四周的透明留白可以伸出可见区域），同时关掉拖动。
     /// 传 nil 回到锚点方式并恢复拖动。窗口可见时立即挪过去（不做动画）；不可见时只记下，到 `show()` 时再摆——
     /// 改窗口框会同步触发内容布局，调用方可能正处在 SwiftUI 的更新过程中（实测在那时改会触发 AttributeGraph 断言崩溃）。
-    // TODO(实现方): 显示器插拔、分辨率变化后，指定的框可能落在屏幕外；现在要等调用方下一次重新指定。
     public func setExplicitFrame(_ frame: CGRect?) {
         explicitFrame = frame
         isDraggable = frame == nil
@@ -168,8 +168,7 @@ public final class FloatingPanelHost {
     public static func visibleFrame(containing rect: CGRect?) -> CGRect? {
         if let rect {
             // 零宽的光标框与任何矩形都不相交，用 1 点宽的框来找屏幕。
-            let probe = CGRect(x: rect.minX, y: rect.minY, width: max(rect.width, 1), height: max(rect.height, 1))
-            if let screen = NSScreen.screens.first(where: { $0.frame.intersects(probe) }) { return screen.visibleFrame }
+            if let screen = screen(containing: rect) { return screen.visibleFrame }
         }
         return fallbackScreen()?.visibleFrame
     }
@@ -187,6 +186,20 @@ public final class FloatingPanelHost {
         return screen.map { ScreenInfo(id: $0.stableID, visibleFrame: $0.visibleFrame) }
     }
 
+    private static func screen(containing rect: CGRect) -> NSScreen? {
+        let probe = CGRect(x: rect.minX, y: rect.minY, width: max(rect.width, 1), height: max(rect.height, 1))
+        return NSScreen.screens.first { $0.frame.intersects(probe) }
+    }
+
+    private func screenParametersChanged() {
+        if let onScreenParametersChanged {
+            onScreenParametersChanged()
+        } else if let explicitFrame, let visible = Self.fallbackScreen()?.visibleFrame {
+            setExplicitFrame(PanelGeometry.frame(size: explicitFrame.size, anchor: .aboveDock(), visible: visible))
+        }
+        if explicitFrame == nil { reposition() }
+    }
+
     private func reposition(animated: Bool = false) {
         guard let target = targetFrame() else { return }
         setFrame(target, animated: animated)
@@ -202,10 +215,11 @@ public final class FloatingPanelHost {
         }
         let visible: CGRect?
         if case let .near(rect, _) = anchor {
-            visible = NSScreen.screens.first { $0.frame.intersects(rect) }?.visibleFrame ?? Self.fallbackScreen()?.visibleFrame
-        } else {
-            visible = Self.fallbackScreen()?.visibleFrame
+            visible = Self.screen(containing: rect)?.visibleFrame
+            if let visible { return PanelGeometry.frame(size: size, anchor: anchor, visible: visible) }
+            return Self.fallbackScreen().map { PanelGeometry.frame(size: size, anchor: .aboveDock(), visible: $0.visibleFrame) }
         }
+        visible = Self.fallbackScreen()?.visibleFrame
         return visible.map { PanelGeometry.frame(size: size, anchor: anchor, visible: $0) }
     }
 

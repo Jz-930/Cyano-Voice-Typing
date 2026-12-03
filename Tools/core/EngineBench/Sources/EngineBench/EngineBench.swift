@@ -91,11 +91,14 @@ struct BenchReport: Codable {
     var mlxPeakGiB: Double
     var footprintAfterRecognitionGiB: Double
     var longform: [AccuracyResult]
+    var longformBySentence: [AccuracyResult]
+    var cadenceAt25Seconds: [Double]
     var growingPreview: [TimingResult]
     var growingFinal: [TimingResult]
     var accuracy: [AccuracyResult]
     var bias: [AccuracyResult]
     var cancelLatencySeconds: [Double]
+    var cancelledRuns: Int
     var reloadCycles: [ReloadCycle]
     var firstRecognitionAfterReload: TimingResult
     var lifetimePeakGiB: Double
@@ -158,25 +161,39 @@ struct BenchRun {
         log(String(format: "识别阶段峰值 %.2f GiB（MLX 峰值 %.2f GiB），识别后 %.2f GiB",
                    gib(recognitionPeak), gib(mlxPeak), gib(afterRecognition)))
 
-        // 4. 整段长音频的准确率（按句拼接到约 10/30/60 秒）
+        // 4. 相同句子的整段识别和逐句基线。
         var longform: [AccuracyResult] = []
+        var longformBySentence: [AccuracyResult] = []
+        let items = sentencePrefix(60)
+        var recognizedSentences: [String: String] = [:]
+        for item in items {
+            recognizedSentences[item.id] = try await recognize(samples[item.id]!.samples).text
+        }
         for target in [10.0, 30, 60] {
-            let (audio, text) = sentencePrefix(target)
+            let items = sentencePrefix(target)
+            let audio = passageAudio(items: items)
+            let text = items.map(\.text).joined()
             let result = try await recognize(audio, language: .chinese)
-            longform.append(score(id: "passage-\(Int(target))s", category: "passage", language: .chinese,
-                                  vocabulary: false, reference: text, hypothesis: result.text))
-            log(String(format: "整段 %.1f 秒：错误率 %.2f%%", Double(audio.count) / 16_000,
-                       100 * longform.last!.rate))
+            let label = "passage-\(Int(target))s"
+            let bySentence = items.map { recognizedSentences[$0.id]! }.joined()
+            let combined = score(id: label, category: "passage", language: .chinese,
+                                 vocabulary: false, reference: text, hypothesis: result.text)
+            let baseline = score(id: label, category: "passage", language: .chinese,
+                                 vocabulary: false, reference: text, hypothesis: bySentence)
+            longform.append(combined)
+            longformBySentence.append(baseline)
+            log(String(format: "整段 %.1f 秒：错误率 %.2f%%，同句逐句 %.2f%%", Double(audio.count) / 16_000,
+                       100 * combined.rate, 100 * baseline.rate))
         }
 
-        // 5. 预览：逐步变长的录音各重识别一次
-        var growingPreview: [TimingResult] = []
+        // 5. 每轮模拟一场逐步增长的会话，预览共享前缀。另以实时节奏测 25 秒内的控制器刷新。
+        let growingPreview = try await growingPreviewTimings(passage)
         var growingFinal: [TimingResult] = []
         for target in [5.0, 10, 15, 20, 25] {
-            let audio = truncate(passage, target)
-            growingPreview.append(try await timing("预览 \(Int(target)) 秒", audio, times: runs, purpose: .preview))
-            growingFinal.append(try await timing("最终 \(Int(target)) 秒", audio, times: runs, purpose: .final))
+            growingFinal.append(try await timing("最终 \(Int(target)) 秒", truncate(passage, target), times: runs))
         }
+        let cadence = await measurePreviewCadence(samples: truncate(passage, 25), engine: engine)
+        log("20～25 秒间预览刷新间隔：\(cadence.map { String(format: "%.3f", $0) }.joined(separator: " / ")) 秒")
 
         // 6. 三类语料的准确率：指定语言、自动判断各一遍
         var accuracy: [AccuracyResult] = []
@@ -214,6 +231,7 @@ struct BenchRun {
 
         // 8. 取消：60 秒识别开始 0.3 秒后取消，量多久返回
         var cancelLatency: [Double] = []
+        var cancelledRuns = 0
         for _ in 0..<runs {
             let audio = truncate(passage, 60)
             let engine = engine
@@ -223,8 +241,12 @@ struct BenchRun {
             task.cancel()
             let outcome = await task.result
             let latency = elapsedSeconds(since: start)
-            if case .success = outcome { log("取消没生效，识别已完成") }
-            cancelLatency.append(latency)
+            if case .failure(let error) = outcome, error is CancellationError {
+                cancelledRuns += 1
+                cancelLatency.append(latency)
+            } else {
+                log("本轮未观察到取消错误")
+            }
         }
         log("取消后返回耗时：\(cancelLatency.map { String(format: "%.3f", $0) }.joined(separator: " / ")) 秒")
 
@@ -250,8 +272,9 @@ struct BenchRun {
             footprintAfterLoadGiB: gib(afterLoad), firstRecognition: first, durations: durations,
             recognitionPeakGiB: gib(recognitionPeak), mlxPeakGiB: gib(mlxPeak),
             footprintAfterRecognitionGiB: gib(afterRecognition), longform: longform,
+            longformBySentence: longformBySentence, cadenceAt25Seconds: cadence,
             growingPreview: growingPreview, growingFinal: growingFinal, accuracy: accuracy, bias: bias,
-            cancelLatencySeconds: cancelLatency, reloadCycles: cycles,
+            cancelLatencySeconds: cancelLatency, cancelledRuns: cancelledRuns, reloadCycles: cycles,
             firstRecognitionAfterReload: afterReloadFirst, lifetimePeakGiB: gib(ProcessMemory.lifetimePeakBytes()))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -283,29 +306,44 @@ struct BenchRun {
         return timing
     }
 
-    private func passageAudio() -> [Float] {
+    private func passageAudio(items: [Corpus.Item]? = nil) -> [Float] {
         let gap = [Float](repeating: 0, count: SpeechAudio.sampleRate / 4)
-        return corpus.passage.flatMap { samples[$0.id]!.samples + gap }
+        return (items ?? corpus.passage).flatMap { samples[$0.id]!.samples + gap }
     }
 
     private func truncate(_ audio: [Float], _ seconds: Double) -> [Float] {
         Array(audio.prefix(Int(seconds * Double(SpeechAudio.sampleRate))))
     }
 
-    /// 按句拼接，取时长最接近目标的前缀。
-    private func sentencePrefix(_ target: Double) -> ([Float], String) {
-        let gap = [Float](repeating: 0, count: SpeechAudio.sampleRate / 4)
-        var best: ([Float], String) = ([], "")
-        var audio: [Float] = []
-        var text = ""
+    /// 选足完整的句子，60 秒目标的样本必须至少满 60 秒。
+    private func sentencePrefix(_ target: Double) -> [Corpus.Item] {
+        var picked: [Corpus.Item] = []
+        var duration = 0.0
         for item in corpus.passage {
-            audio += samples[item.id]!.samples + gap
-            text += item.text
-            if abs(Double(audio.count) / 16_000 - target) < abs(Double(best.0.count) / 16_000 - target) {
-                best = (audio, text)
-            }
+            picked.append(item)
+            duration += samples[item.id]!.duration + 0.25
+            if duration >= target { break }
         }
-        return best
+        return picked
+    }
+
+    private func growingPreviewTimings(_ passage: [Float]) async throws -> [TimingResult] {
+        let targets = [5.0, 10, 15, 20, 25]
+        var results = targets.map { TimingResult(label: "预览 \(Int($0)) 秒", audioSeconds: $0, seconds: [], text: "") }
+        for _ in 0..<runs {
+            let context = PreviewTranscriptionContext()
+            for (index, target) in targets.enumerated() {
+                let result = try await engine.transcribe(TranscriptionRequest(samples: truncate(passage, target),
+                                                                              purpose: .preview, previewContext: context))
+                results[index].seconds.append(result.processingDuration)
+                results[index].text = result.text
+            }
+            context.discard()
+        }
+        for result in results {
+            log(String(format: "%@：中位 %.3f 秒（RTF %.3f）", result.label, result.median, result.median / result.audioSeconds))
+        }
+        return results
     }
 
     private func score(id: String, category: String, language: RecognitionLanguage, vocabulary: Bool,

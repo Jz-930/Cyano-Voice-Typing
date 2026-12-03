@@ -67,8 +67,8 @@ public struct SessionFailure: Equatable, Sendable {
 
 /// 一次会话结束时发出的事件，给 App 做提示音、日志等。
 public enum SessionEvent: Equatable, Sendable {
-    /// 文字已送达，附送达方式。
-    case delivered(String, DeliveryMethod)
+    /// 文字已送达，只报告送达方式。
+    case delivered(DeliveryMethod)
     /// 识别结果为空，没有输入任何东西。
     case emptyResult
     /// 用户取消。

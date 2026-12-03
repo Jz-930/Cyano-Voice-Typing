@@ -30,12 +30,11 @@ public enum EngineTier: String, CaseIterable, Identifiable, Sendable {
 /// 一个可选的识别引擎（模型）。
 public struct EngineOption: Identifiable, Equatable, Sendable {
     public var id: String
-    /// 档位。用 `init(id:tier:...)` 建的才有；名称和说明由它决定。
-    public var tier: EngineTier?
+    public var tier: EngineTier
     /// 显示的名称："完整"或"轻型"。
-    public var title: String
+    public var title: String { tier.title }
     /// 一句说明："更准，占内存多一些"或"更快，占内存少"。
-    public var detail: String
+    public var detail: String { tier.detail }
     /// 体积的写法，如"2.3 GB"（菜单里引擎名旁的小字）；不显示时为 nil。
     public var sizeLabel: String?
     public var state: EngineState
@@ -46,20 +45,6 @@ public struct EngineOption: Identifiable, Equatable, Sendable {
     public init(id: String, tier: EngineTier, state: EngineState, sizeLabel: String? = nil, memoryBytes: Int64? = nil) {
         self.id = id
         self.tier = tier
-        title = tier.title
-        detail = tier.detail
-        self.sizeLabel = sizeLabel
-        self.state = state
-        self.memoryBytes = memoryBytes
-    }
-
-    /// 旧写法：App 自己传名称和说明。会把模型名带到界面上，违反 D25，改用 `init(id:tier:state:sizeLabel:memoryBytes:)`。
-    @available(*, deprecated, message: "界面上模型只叫完整、轻型（D25）。改用 init(id:tier:state:sizeLabel:memoryBytes:)")
-    public init(id: String, title: String, detail: String, sizeLabel: String? = nil, state: EngineState, memoryBytes: Int64? = nil) {
-        self.id = id
-        tier = nil
-        self.title = title
-        self.detail = detail
         self.sizeLabel = sizeLabel
         self.state = state
         self.memoryBytes = memoryBytes

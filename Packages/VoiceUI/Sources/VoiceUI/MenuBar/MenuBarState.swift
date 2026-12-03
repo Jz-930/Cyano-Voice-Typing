@@ -5,8 +5,6 @@ public struct MenuBarState: Equatable, Sendable {
     public var activity: MenuBarActivity
     /// "开始听写"旁边显示的快捷键写法，如"右 ⌘ ×2"；没有快捷键时为 nil。可用 `HotkeyDisplay.primaryLabel` 得到。
     public var hotkeyLabel: String?
-    /// 有没有上一次的结果可复制。
-    public var hasLastResult: Bool
     public var engines: [EngineOption]
     public var selectedEngineID: String?
     public var microphones: [MicrophoneOption]
@@ -17,7 +15,6 @@ public struct MenuBarState: Equatable, Sendable {
 
     public init(activity: MenuBarActivity = .idle,
                 hotkeyLabel: String? = nil,
-                hasLastResult: Bool = false,
                 engines: [EngineOption] = [],
                 selectedEngineID: String? = nil,
                 microphones: [MicrophoneOption] = [],
@@ -26,7 +23,6 @@ public struct MenuBarState: Equatable, Sendable {
     {
         self.activity = activity
         self.hotkeyLabel = hotkeyLabel
-        self.hasLastResult = hasLastResult
         self.engines = engines
         self.selectedEngineID = selectedEngineID
         self.microphones = microphones
@@ -90,7 +86,6 @@ public enum MenuBarIconStyle: Equatable, Sendable, CaseIterable {
 @MainActor
 public struct MenuBarActions {
     public var toggleDictation: () -> Void
-    public var copyLastResult: () -> Void
     public var selectEngine: (String) -> Void
     /// nil 表示改回跟随系统默认。
     public var selectMicrophone: (String?) -> Void
@@ -98,14 +93,12 @@ public struct MenuBarActions {
     public var quit: () -> Void
 
     public init(toggleDictation: @escaping () -> Void = {},
-                copyLastResult: @escaping () -> Void = {},
                 selectEngine: @escaping (String) -> Void = { _ in },
                 selectMicrophone: @escaping (String?) -> Void = { _ in },
                 openSettings: @escaping () -> Void = {},
                 quit: @escaping () -> Void = {})
     {
         self.toggleDictation = toggleDictation
-        self.copyLastResult = copyLastResult
         self.selectEngine = selectEngine
         self.selectMicrophone = selectMicrophone
         self.openSettings = openSettings

@@ -16,10 +16,6 @@ struct EngineFactoryTests {
     @Test func 模型缺失时状态为缺失() {
         #expect(ModelLocation.status(of: .qwen3ASR1_7B8bit, in: URL(filePath: "/nonexistent")) == .missing)
     }
-
-    @Test func 麦克风占位抛未实现() async {
-        await #expect(throws: AudioSourceError.notImplemented) { _ = try await MicrophoneAudioSource().start() }
-    }
 }
 
 /// 真实模型的冒烟测试，默认不跑。打开方式（xcodebuild 把 TEST_RUNNER_ 前缀的变量传给测试进程）：

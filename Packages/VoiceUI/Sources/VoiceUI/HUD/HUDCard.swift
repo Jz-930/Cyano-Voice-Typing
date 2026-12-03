@@ -1,0 +1,179 @@
+import SwiftUI
+
+/// 从圆点一侧长出来的玻璃卡片。朝向圆点的那个角是 6，其余 16。
+struct HUDCard: View {
+    let content: HUDCardContent
+    let freshStart: Int
+    let growsUpward: Bool
+    let actions: HUDActions
+    var namespace: Namespace.ID?
+
+    @ReducedMotion private var reduceMotion
+    @Environment(\.voiceUIMotionScale) private var motionScale
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            ZStack(alignment: .leading) {
+                if let text = textPayload {
+                    // 预览和处理中是同一个文字视图：切到处理时文字原地转灰，不重新淡入。
+                    PreviewLabel(text: text.text,
+                                 freshStart: text.processing ? text.text.count : freshStart,
+                                 processing: text.processing)
+                        .transition(crossfade)
+                } else {
+                    switch content {
+                    case let .loading(percent):
+                        Text(percent.map { Strings.HUD.loading(percent: String($0)) } ?? Strings.HUD.loading)
+                            .font(Typography.detail)
+                            .monospacedDigit()
+                            .foregroundStyle(Palette.ink2)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .transition(crossfade)
+                    case .copied:
+                        message(title: Strings.HUD.copied, detail: Strings.HUD.copiedHint, separator: "")
+                            .transition(crossfade)
+                    case let .failure(failure):
+                        message(title: Self.title(for: failure.reason), detail: Self.detail(for: failure), separator: " · ")
+                            .transition(crossfade)
+                    case .preview, .processing:
+                        recognizing.transition(crossfade)
+                    }
+                }
+            }
+            .padding(.vertical, HUDMetrics.cardPaddingV)
+            if case let .failure(failure) = content {
+                HStack(spacing: 6) {
+                    if failure.canRetry {
+                        Button(action: actions.retry) {
+                            Label(Strings.HUD.retry, systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(HUDPillButtonStyle(kind: .solid))
+                    }
+                    Button(action: actions.cancel) {
+                        Image(systemName: "xmark").accessibilityLabel(Strings.HUD.discard)
+                    }
+                    .buttonStyle(HUDPillButtonStyle(kind: .ghostIcon))
+                    .help(Strings.HUD.discard)
+                }
+                .transition(crossfade)
+            }
+        }
+        .padding(.horizontal, HUDMetrics.cardPaddingH)
+        .frame(minHeight: HUDMetrics.cardHeightOneLine)
+        .glassSurface(shape, morph: namespace.map { ("card", $0) })
+        .accessibilityElement(children: .contain)
+    }
+
+    /// 文字卡片（预览、处理中且有字）的内容；其余情形为 nil。
+    private var textPayload: (text: String, processing: Bool)? {
+        switch content {
+        case let .preview(text): (text, false)
+        case let .processing(text) where !text.isEmpty: (text, true)
+        default: nil
+        }
+    }
+
+    private var shape: UnevenRoundedRectangle {
+        let r = HUDMetrics.cardCorner, p = HUDMetrics.cardPointerCorner
+        return UnevenRoundedRectangle(topLeadingRadius: growsUpward ? r : p,
+                                      bottomLeadingRadius: growsUpward ? p : r,
+                                      bottomTrailingRadius: r,
+                                      topTrailingRadius: r,
+                                      style: .continuous)
+    }
+
+    /// 没有预览就进了处理：给一句"正在识别…"。
+    private var recognizing: some View {
+        let base = Text(Strings.HUD.recognizing).font(Typography.detail).lineLimit(1).fixedSize()
+        return base
+            .foregroundStyle(Palette.ink2)
+            .overlay { if !reduceMotion { Shimmer { base.foregroundStyle(Palette.accent) } } }
+    }
+
+    private func message(title: String, detail: String?, separator: String) -> some View {
+        HStack(spacing: 0) {
+            Text(title).font(Typography.status).foregroundStyle(Palette.ink)
+            if let detail {
+                Text(separator + detail).font(Typography.detail).foregroundStyle(Palette.ink2)
+            }
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+
+    /// 换状态时卡片内容交叉淡入：180ms，从透明、带 3 的模糊。
+    private var crossfade: AnyTransition {
+        let fade = HUDMotion.contentCrossfade.animation(scale: motionScale)
+        guard !reduceMotion else { return .opacity.animation(fade) }
+        return .asymmetric(
+            insertion: .modifier(
+                active: MaterializeModifier(scale: 1, blur: HUDMotion.contentCrossfadeBlur, opacity: 0, anchor: .leading),
+                identity: MaterializeModifier(scale: 1, blur: 0, opacity: 1, anchor: .leading)
+            ).animation(fade),
+            removal: .opacity.animation(.easeOut(duration: 0.08 / max(motionScale, 0.01)))
+        )
+    }
+
+    static func title(for reason: HUDFailureReason) -> String {
+        switch reason {
+        case .recognitionFailed: Strings.HUD.recognitionFailed
+        case .microphoneInterrupted: Strings.HUD.microphoneInterrupted
+        case .microphoneUnavailable: Strings.HUD.microphoneUnavailable
+        case .modelUnavailable: Strings.HUD.modelUnavailable
+        case let .other(title): title
+        }
+    }
+
+    static func detail(for failure: HUDFailure) -> String? {
+        if let seconds = failure.retainedSeconds {
+            return Strings.HUD.recordingKept(duration: HUDText.duration(seconds: seconds))
+        }
+        return failure.canRetry ? Strings.HUD.recordingKept : nil
+    }
+}
+
+/// 浮窗里的按钮：胶囊，深色底浅字；不用彩色。
+struct HUDPillButtonStyle: ButtonStyle {
+    enum Kind { case solid, ghostIcon }
+    let kind: Kind
+
+    func makeBody(configuration: Configuration) -> some View {
+        PillBody(kind: kind, configuration: configuration)
+    }
+
+    struct PillBody: View {
+        let kind: Kind
+        let configuration: Configuration
+        @State private var hovering = false
+        @ReducedMotion private var reduceMotion
+
+        var body: some View {
+            configuration.label
+                .labelStyle(TightLabelStyle())
+                .font(kind == .solid ? Typography.button : .system(size: 11, weight: .semibold))
+                .foregroundStyle(kind == .solid ? Palette.onButton : Palette.ink2)
+                .padding(.horizontal, kind == .solid ? HUDMetrics.buttonPaddingH : 0)
+                .frame(minWidth: kind == .ghostIcon ? HUDMetrics.buttonHeight : nil, minHeight: HUDMetrics.buttonHeight)
+                .background(kind == .solid ? Palette.button : Palette.controlStrong, in: Capsule())
+                .overlay(Capsule().fill(.white.opacity(hovering ? 0.12 : 0)))
+                .contentShape(Capsule())
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)
+                .opacity(configuration.isPressed ? 0.8 : 1)
+                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+                .animation(.easeOut(duration: 0.12), value: hovering)
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+/// 图标和字挨得近一点的标签样式。
+private struct TightLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon.font(.system(size: 11, weight: .semibold))
+            configuration.title
+        }
+    }
+}

@@ -7,8 +7,6 @@ import SwiftUI
 public enum Palette {
     /// 点睛色：浅色墨绿 #2D5350，深色浅墨绿 #87B5AF。
     public static let accent = dynamic(light: 0x2D5350, dark: 0x87B5AF)
-    /// 点睛色的淡底（选中行、进度槽上的高亮）。
-    public static let accentSoft = dynamic(light: 0x2D5350, lightAlpha: 0.12, dark: 0x87B5AF, darkAlpha: 0.16)
     /// 点睛色上面的文字：浅色用白，深色用暗底色。
     public static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x1E2324)
 

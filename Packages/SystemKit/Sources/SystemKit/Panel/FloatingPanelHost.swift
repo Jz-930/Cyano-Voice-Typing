@@ -38,7 +38,7 @@ public final class UserDefaultsPanelPlacementStore: PanelPlacementStore {
 /// 浮窗宿主：承载 SwiftUI 内容的不抢焦点面板。
 ///
 /// - 在所有桌面、全屏应用之上可见；
-/// - 位置由锚点决定（`PanelAnchor`：程序坞上方、菜单栏下方正中、贴着某个矩形），默认程序坞上方；
+/// - 位置由锚点决定（`PanelAnchor`：程序坞上方、贴着某个矩形），默认程序坞上方；
 ///   内容自己算好窗口框时（固定大小的画布，如 VoiceUI 的浮窗）改用 `setExplicitFrame`，宿主照摆，不再按锚点和拖动位置；
 /// - 可以拖动内容背景移动，松手后记住位置（按屏幕记相对位置），拖过之后优先用记住的位置，`resetPosition()` 回到锚点；
 /// - 显示器插拔、分辨率变化后自动挪回屏幕内；

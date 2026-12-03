@@ -866,13 +866,6 @@ final class AppModel {
 
     // MARK: - 浮窗
 
-    /// 换浮窗位置设置，下一次开始录音时生效。和在设置窗口里改走同一条路。
-    func choosePanelPosition(_ preference: PanelPositionPreference) {
-        var values = settingsValues
-        values.hudPosition = SettingsBridge.hudPosition(from: preference)
-        updateSettings(values)
-    }
-
     /// 新会话开始时定下浮窗位置，录音过程中不再跟着光标移动。
     /// 跟随光标：取一次光标矩形（最多 250 毫秒），拿到就摆在光标下方（放不下摆上方），拿不到放屏幕底部；不跟鼠标（D17）。
     /// 固定底部：屏幕底部正中、程序坞上方。

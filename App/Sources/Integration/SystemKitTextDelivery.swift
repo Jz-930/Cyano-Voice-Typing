@@ -40,17 +40,3 @@ struct SystemKitTextDelivery: TextDelivering {
         }
     }
 }
-
-extension TextInserter.FallbackReason {
-    /// 退回剪贴板时给用户看的原因。
-    var userFacingText: String {
-        switch self {
-        case .accessibilityNotGranted: "缺少“辅助功能”权限，不能直接输入"
-        case .eventPostingNotGranted: "系统未允许模拟粘贴按键"
-        case .requested: "已临时复制，请在 30 秒内粘贴"
-        case .markedText: "请先结束输入法组字，再在 30 秒内粘贴"
-        case .targetChanged: "输入位置已变化，请确认位置后在 30 秒内粘贴"
-        case .eventCreationFailed: "无法模拟按键"
-        }
-    }
-}

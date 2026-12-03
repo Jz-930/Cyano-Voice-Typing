@@ -4,13 +4,6 @@ import VoiceEngines
 
 /// 引擎的选择和模型目录。
 enum EngineSetup {
-    /// 菜单里可选的引擎。
-    static let choices: [(title: String, choice: EngineChoice)] = [
-        ("\(EngineModel.qwen3ASR1_7B8bit.displayName) · 主力", .primary),
-        ("\(EngineModel.qwen3ASR0_6B8bit.displayName) · 轻量", .lightweight),
-        ("模拟引擎（不加载模型）", .simulated),
-    ]
-
     /// 正式构建从签名应用包加载模型。开发构建仍可使用本机模型目录。
     /// 只算路径，不碰模型文件，可以在主线程调用。
     static let modelsRoot: URL = {

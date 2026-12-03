@@ -152,7 +152,6 @@ enum Strings {
         static var inputDevice: String { String(localized: "输入设备", bundle: .module) }
         static func systemDefault(_ name: String) -> String { String(localized: "系统默认（\(name)）", bundle: .module) }
         static var inputLevel: String { String(localized: "输入电平", bundle: .module) }
-        static var privacyNote: String { String(localized: "识别全部在这台 Mac 上完成，录音和文字不会上传。", bundle: .module) }
 
         // 模型状态
         static var modelReady: String { String(localized: "已就绪", bundle: .module) }
@@ -196,7 +195,6 @@ enum Strings {
         static var openSystemSettings: String { String(localized: "打开系统设置", bundle: .module) }
         static var allow: String { String(localized: "允许", bundle: .module) }
         static var granted: String { String(localized: "已允许", bundle: .module) }
-        static var notGranted: String { String(localized: "未允许", bundle: .module) }
         static var showOnboarding: String { String(localized: "重新打开首次引导", bundle: .module) }
 
         // 关于

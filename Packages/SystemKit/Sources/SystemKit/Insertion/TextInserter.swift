@@ -42,11 +42,6 @@ public actor TextInserter {
     public struct Options: Sendable {
         public var restoreDelay: Duration = .milliseconds(600)
         public var manualPasteDuration: Duration = .seconds(30)
-        /// 兼容旧 App 的设置接线；所有临时写入均恢复。
-        public var restoreClipboard: Bool {
-            get { true }
-            set {}
-        }
         public init() {}
     }
 
@@ -88,8 +83,6 @@ public actor TextInserter {
         self.bundleID = bundleID
         self.secureInput = secureInput
     }
-
-    public func setOptions(_ options: Options) { self.options = options }
 
     public nonisolated static func isSecureInputActive() -> Bool { IsSecureEventInputEnabled() }
 

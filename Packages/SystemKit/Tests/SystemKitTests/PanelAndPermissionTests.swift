@@ -65,12 +65,6 @@ struct PanelAnchorTests {
         #expect(f == CGRect(x: 656, y: 128, width: 200, height: 60))
     }
 
-    @Test func 菜单栏下方正中() {
-        let f = PanelGeometry.frame(size: size, anchor: .belowMenuBar(gap: 8), visible: visible)
-        #expect(abs(f.maxY - 940) < 0.5)
-        #expect(f.midX == 756)
-    }
-
     @Test func 贴着光标_优先下方() {
         let caret = CGRect(x: 300, y: 500, width: 2, height: 18)
         let f = PanelGeometry.frame(size: size, anchor: .near(rect: caret, gap: 6), visible: visible)
@@ -244,9 +238,7 @@ struct PasteboardTests {
         pb.setString("原文", forType: .string)
         var options = TextInserter.Options()
         options.manualPasteDuration = .milliseconds(25)
-        options.restoreClipboard = false
         let inserter = TextInserter(options: options, pasteboardName: pb.name, bundleID: "test", secureInput: { false })
-        #expect(options.restoreClipboard)
         #expect(await inserter.insert("临时", method: .clipboardOnly) == .copiedToClipboard(reason: .requested))
         let deadline = ContinuousClock.now + .seconds(1)
         while pb.string(forType: .string) != "原文", ContinuousClock.now < deadline {

@@ -22,8 +22,7 @@ public enum BrandAssets {
     static let fallbackMenuBarSymbol = "microphone"
     static let fallbackAppIconSymbol = "microphone.fill"
 
-    /// 资源里有没有菜单栏图标 / 应用图标。
-    public static let hasMenuBarIcon = Bundle.module.image(forResource: menuBarIconName) != nil
+    /// 资源里有没有应用图标。
     public static let hasAppIcon = Bundle.module.image(forResource: appIconName) != nil
 
     /// 菜单栏图标，边长 `side` 点的模板图像。资源里没有时用麦克风系统符号画一张同样大小的。

@@ -120,10 +120,6 @@ public struct ModifierGestureRecognizer: Sendable {
 /// 把 flagsChanged 事件（键码 + CGEventFlags 原始值）翻译成识别器的输入（纯逻辑）。
 public enum ModifierFlagsDecoder {
     // CGEventFlags 的通用修饰键位。
-    static let shiftMask: UInt64 = 0x0002_0000
-    static let controlMask: UInt64 = 0x0004_0000
-    static let optionMask: UInt64 = 0x0008_0000
-    static let commandMask: UInt64 = 0x0010_0000
     static let fnMask: UInt64 = 0x0080_0000
 
     /// IOKit 的区分左右的设备位（NX_DEVICE*KEYMASK）。fn 没有设备位，用通用位。

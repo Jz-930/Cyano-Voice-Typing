@@ -48,8 +48,8 @@ public actor QwenSpeechEngine: SpeechEngine {
     public nonisolated static func isInstalled(at directory: URL) -> Bool {
         let fm = FileManager.default
         func exists(_ name: String) -> Bool { fm.fileExists(atPath: directory.appending(path: name).path) }
-        let weights = exists("model.safetensors") || exists("model.safetensors.index.json")
-        return weights && exists("vocab.json") && exists("merges.txt") && exists("tokenizer_config.json")
+        return exists(QwenCheckpoint.weightsName) && exists("vocab.json")
+            && exists("merges.txt") && exists("tokenizer_config.json")
     }
 
     public func prepare(progress: @escaping @Sendable (Double) -> Void) async throws {
@@ -77,6 +77,7 @@ public actor QwenSpeechEngine: SpeechEngine {
                 throw EngineError.modelNotInstalled(path: directory.path)
             }
             try Task.checkCancellation()
+            try QwenCheckpoint.validate(model.id, in: directory)
             MLX.Memory.cacheLimit = cacheLimitBytes
             let loaded = try Qwen3ASRModel.fromLocalModel(
                 modelId: model.id, directory: directory

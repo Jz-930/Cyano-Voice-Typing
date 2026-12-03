@@ -17,6 +17,7 @@ let package = Package(
         .target(name: "VoiceEngines", dependencies: [
             "VoiceCore",
             .product(name: "Qwen3ASR", package: "speech-swift"),
+            .product(name: "SpeechVAD", package: "speech-swift"),
             .product(name: "MLX", package: "mlx-swift"),
             .product(name: "MLXNN", package: "mlx-swift"),
         ]),

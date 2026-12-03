@@ -4,165 +4,275 @@ import Carbon.HIToolbox
 import Foundation
 import os
 
-/// 向前台应用的光标处输入文字。
-///
-/// 默认做法：剪贴板写入（带临时标记）→ 模拟 ⌘V → 延迟后若剪贴板没被别人改过就恢复原内容。
-/// 退路：辅助功能接口直接写入选中位置；或只把文字留在剪贴板，由界面提示用户手动粘贴。
-///
-/// 是一个 actor：剪贴板读取和辅助功能调用都可能因对方应用无响应而卡住，不能放在主线程。
-// TODO(实现方): 以下各项只有最基础实现或尚未实测，见交接说明《交给实现方的活》：
-//   1. 各应用（文本编辑、备忘录、终端、Safari/Chrome、Electron）× 英文/拼音输入法的实测结果表；
-//   2. 中文输入法正在组字（有 marked text）时先提交或放弃组字再粘贴；
-//   3. restoreDelay 按实测调整，慢应用（Electron）可能需要更长；
-//   4. 输入失败的判定与退路（目前只在缺权限/安全输入时退回剪贴板，无法察觉"⌘V 发出但目标没收到"）；
-//   5. 安全输入框检测已用 IsSecureEventInputEnabled，未实测；
-//   6. macOS 27.3 据报拆分了辅助功能权限，AXIsProcessTrusted() 为真时按键仍可能被丢弃，需复核。
+/// 默认借用剪贴板发送一次 ⌘V，并在 600 毫秒后恢复。手动粘贴的退路同样标记为临时，默认保留 30 秒。
+/// AX 读取仅用于定位和检查控件，送达不会读取对方的正文。剪贴板和 AX 跨进程调用由 actor 执行。
 public actor TextInserter {
     public enum Method: String, Sendable, CaseIterable {
-        /// 剪贴板加 ⌘V（默认）。
         case paste
-        /// 辅助功能接口写入选中位置；写不进时退回 `paste`。
+        /// 显式尝试在支持替换选区的文本控件中直写，明确不支持时回到粘贴。
         case accessibility
-        /// 只写剪贴板。
         case clipboardOnly
     }
 
     public enum FallbackReason: String, Sendable {
-        /// 前台是密码框等安全输入状态，系统不允许模拟按键。
-        case secureInput
-        /// 没有辅助功能权限，模拟按键会被系统丢弃。
         case accessibilityNotGranted
-        /// 调用方要求只写剪贴板。
+        case eventPostingNotGranted
         case requested
-        /// 无法创建按键事件。
+        case inputMethodActive
+        case targetChanged
         case eventCreationFailed
     }
 
+    public enum BlockReason: String, Sendable {
+        case secureInput
+        case clipboardUnavailable
+        case deliveryUncertain
+        case cancelled
+    }
+
     public enum Outcome: Equatable, Sendable {
-        /// 已发出写入动作。`method` 是实际用的方法。
+        /// 系统接受了写入请求，或已经发出粘贴键。目标应用是否实际处理由它自己决定。
         case inserted(method: Method)
-        /// 文字留在剪贴板，需要提示用户手动粘贴。
+        /// 临时写入剪贴板，提示用户手动粘贴。
         case copiedToClipboard(reason: FallbackReason)
-        /// 文字为空，什么也没做。
+        case blocked(reason: BlockReason)
         case empty
     }
 
     public struct Options: Sendable {
-        /// 发出 ⌘V 之后等多久再恢复剪贴板。太短会让慢的应用贴出旧内容。
         public var restoreDelay: Duration = .milliseconds(600)
-        public var restoreClipboard = true
+        public var manualPasteDuration: Duration = .seconds(30)
+        /// 兼容旧 App 的设置接线；所有临时写入均恢复。
+        public var restoreClipboard: Bool {
+            get { true }
+            set {}
+        }
         public init() {}
+    }
+
+    private struct Lease {
+        var snapshot: PasteboardSnapshot
+        var changeCount: Int
+        var automatic: Bool
+        var deadline: ContinuousClock.Instant
+    }
+
+    private struct Target: Sendable {
+        var pid: pid_t
+        var pasteKeyCode: CGKeyCode
+        var inputMethod: Bool
+
+        @MainActor static func current() -> Target? {
+            guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+            return Target(pid: app.processIdentifier, pasteKeyCode: KeystrokePoster.pasteKeyCode(),
+                          inputMethod: InputSourceInfo.isInputMethodActive())
+        }
+
+        var isActive: Bool {
+            NSRunningApplication(processIdentifier: pid)?.isActive == true
+        }
     }
 
     public var options: Options
     private let pasteboard: NSPasteboard
     private let bundleID: String?
-    /// 是否已有一次粘贴在等待恢复剪贴板；连续两次输入时，第二次不应把第一次写入的临时文字当成用户原内容保存。
-    private var pendingRestore: (snapshot: PasteboardSnapshot, changeCount: Int)?
+    private let secureInput: @Sendable () -> Bool
+    private var pending: Lease?
+    private var restoration: Task<Void, Never>?
+    private var finished = false
+    private var cancellationGeneration = 0
 
-    /// - Parameter pasteboardName: 测试时传入独立命名的剪贴板，避免碰用户的通用剪贴板。
+    /// - Parameter pasteboardName: 验证时传入独立命名的剪贴板；该剪贴板只允许测试手动复制路径。
     public init(options: Options = Options(), pasteboardName: NSPasteboard.Name = .general,
-                bundleID: String? = Bundle.main.bundleIdentifier)
-    {
+                bundleID: String? = Bundle.main.bundleIdentifier) {
+        self.init(options: options, pasteboardName: pasteboardName, bundleID: bundleID,
+                  secureInput: Self.isSecureInputActive)
+    }
+
+    init(options: Options, pasteboardName: NSPasteboard.Name, bundleID: String?,
+         secureInput: @escaping @Sendable () -> Bool) {
         self.options = options
         pasteboard = NSPasteboard(name: pasteboardName)
         self.bundleID = bundleID
+        self.secureInput = secureInput
     }
 
     public func setOptions(_ options: Options) { self.options = options }
 
-    /// 当前是否处于安全输入状态（任何应用打开了密码框或"安全键盘输入"）。
-    public nonisolated static func isSecureInputActive() -> Bool {
-        IsSecureEventInputEnabled()
-    }
+    public nonisolated static func isSecureInputActive() -> Bool { IsSecureEventInputEnabled() }
+
+    /// 查验调用方需要的发键权限（独立于辅助功能查询）。
+    public nonisolated static func canPostKeystrokes() -> Bool { CGPreflightPostEventAccess() }
 
     public func insert(_ text: String, method: Method = .paste) async -> Outcome {
         guard !text.isEmpty else { return .empty }
-        let started = ContinuousClock.now
-        defer {
-            Log.insert.notice("输入结束，方式=\(method.rawValue, privacy: .public)，\(text.count) 字，耗时 \((ContinuousClock.now - started).formatted(.units(allowed: [.milliseconds])), privacy: .public)")
-        }
-        if method == .clipboardOnly { return copyOnly(text, reason: .requested) }
-        if Self.isSecureInputActive() { return copyOnly(text, reason: .secureInput) }
-        guard AXIsProcessTrusted() else { return copyOnly(text, reason: .accessibilityNotGranted) }
+        guard !finished, !Task.isCancelled else { return .blocked(reason: .cancelled) }
+        if secureInput() { return .blocked(reason: .secureInput) }
 
-        if method == .accessibility {
-            if let element = AccessibilityText.focusedElement() {
-                let err = AccessibilityText.insertAtSelection(text, into: element)
-                if err == .success { return .inserted(method: .accessibility) }
-                Log.insert.notice("辅助功能写入失败（\(err.rawValue)），改用粘贴")
-            } else {
-                Log.insert.notice("拿不到焦点元素，改用粘贴")
+        let generation = cancellationGeneration
+        let target = method == .clipboardOnly && pasteboard.name != .general ? nil : await Target.current()
+        // 前一次自动粘贴等待目标读取时，后续请求顺延，避免把两次粘贴都变成后一次文字。
+        while let lease = pending, lease.automatic, lease.deadline > .now, owns(lease) {
+            do { try await ContinuousClock().sleep(until: lease.deadline) }
+            catch { return .blocked(reason: .cancelled) }
+        }
+        guard generation == cancellationGeneration, !Task.isCancelled else { return .blocked(reason: .cancelled) }
+        if secureInput() { return .blocked(reason: .secureInput) }
+
+        let element = if let target, AXIsProcessTrusted(), pasteboard.name == .general {
+            AccessibilityText.focusedElement(in: target.pid)
+        } else { nil as AXUIElement? }
+        if let element, AccessibilityText.isSecure(element) { return .blocked(reason: .secureInput) }
+
+        if method == .clipboardOnly || pasteboard.name != .general {
+            return finalizePasteboard(text, reason: .requested, target: nil, element: nil)
+        }
+        guard let target, target.isActive else {
+            return finalizePasteboard(text, reason: .targetChanged, target: nil, element: nil)
+        }
+        // NSTextInputClient 的组字信息只对本进程的控件可用。输入法启用时让用户先处理候选词。
+        guard AXIsProcessTrusted() else {
+            return finalizePasteboard(text, reason: .accessibilityNotGranted, target: nil, element: nil)
+        }
+        guard !target.inputMethod else {
+            return finalizePasteboard(text, reason: .inputMethodActive, target: nil, element: nil)
+        }
+        if method == .accessibility, let element, AccessibilityText.supportsSelectionWrite(element) {
+            guard stillFocused(element, in: target) else {
+                return finalizePasteboard(text, reason: .targetChanged, target: nil, element: nil)
+            }
+            if secureInput() || AccessibilityText.isSecure(element) { return .blocked(reason: .secureInput) }
+            guard !Task.isCancelled else { return .blocked(reason: .cancelled) }
+            switch AccessibilityText.insertAtSelection(text, into: element) {
+            case .success: return .inserted(method: .accessibility)
+            case .attributeUnsupported, .notImplemented: break
+            default: return .blocked(reason: .deliveryUncertain)
             }
         }
-        return await paste(text)
+        guard Self.canPostKeystrokes() else {
+            return finalizePasteboard(text, reason: .eventPostingNotGranted, target: nil, element: nil)
+        }
+        return finalizePasteboard(text, reason: .targetChanged, target: target, element: element)
     }
 
-    private func paste(_ text: String) async -> Outcome {
-        // 上一次粘贴还在等恢复：沿用它保存的用户原内容，不把临时文字当原内容。
-        let original = pendingRestore?.snapshot ?? PasteboardSnapshot.capture(from: pasteboard)
-        let change = PasteboardMarkers.writeTransientText(text, to: pasteboard, sourceBundleID: bundleID)
-        pendingRestore = (original, change)
+    /// 正常退出前先停止接受新请求，再恢复仍由本次写入占有的剪贴板。
+    public func finish() {
+        finished = true
+        restorePendingClipboard()
+    }
 
-        let keyCode = await MainActor.run { KeystrokePoster.pasteKeyCode() }
-        guard KeystrokePoster.postPaste(keyCode: keyCode) else {
-            pendingRestore = nil
-            return .copiedToClipboard(reason: .eventCreationFailed)
+    /// App 可在明确取消此次送达时提前恢复。板已由其他应用改写时只释放快照。
+    public func restorePendingClipboard() {
+        cancellationGeneration &+= 1
+        restoreLease()
+    }
+
+    private func restoreLease() {
+        restoration?.cancel()
+        restoration = nil
+        guard let lease = pending else { return }
+        pending = nil
+        if owns(lease), !lease.snapshot.restore(to: pasteboard, ifChangeCount: lease.changeCount) {
+            Log.insert.error("剪贴板恢复未完成")
         }
+    }
 
-        if options.restoreClipboard {
-            try? await Task.sleep(for: options.restoreDelay)
-            // 期间可能又发生了一次粘贴（pendingRestore 已换成新的），那就交给后一次去恢复。
-            if let pending = pendingRestore, pending.changeCount == change {
-                if pasteboard.changeCount == change {
-                    original.restore(to: pasteboard)
-                } else {
-                    Log.insert.notice("剪贴板在等待期间被改动，不恢复，以免覆盖用户新复制的内容")
-                }
-                pendingRestore = nil
-            }
+    private func finalizePasteboard(_ text: String, reason: FallbackReason, target: Target?,
+                                    element: AXUIElement?) -> Outcome {
+        let expected = pasteboard.changeCount
+        let snapshot: PasteboardSnapshot?
+        if let pending, pending.changeCount == expected {
+            snapshot = pending.snapshot
         } else {
-            pendingRestore = nil
+            snapshot = PasteboardSnapshot.captureAll(from: pasteboard)
         }
-        return .inserted(method: .paste)
+        guard let snapshot else { return .blocked(reason: .clipboardUnavailable) }
+
+        var fallback = reason
+        var destination = target
+        if let target, !stillFocused(element, in: target) { destination = nil }
+        if secureInput() { return .blocked(reason: .secureInput) }
+        // AX 密码框可能不会同时打开安全键盘输入。写板前再检查当前控件。
+        if pasteboard.name == .general, AXIsProcessTrusted(),
+           let focused = AccessibilityText.focusedElement(), AccessibilityText.isSecure(focused) {
+            return .blocked(reason: .secureInput)
+        }
+        if secureInput() { return .blocked(reason: .secureInput) }
+        guard !Task.isCancelled else { return .blocked(reason: .cancelled) }
+        if destination != nil && !Self.canPostKeystrokes() {
+            destination = nil
+            fallback = .eventPostingNotGranted
+        }
+
+        let change: Int
+        switch PasteboardMarkers.writeText(text, to: pasteboard, sourceBundleID: bundleID, replacing: expected) {
+        case let .written(value): change = value
+        case let .failed(value):
+            snapshot.restore(to: pasteboard, ifChangeCount: value)
+            return .blocked(reason: .clipboardUnavailable)
+        case .changed: return .blocked(reason: .clipboardUnavailable)
+        }
+
+        let automatic: Bool
+        if let destination, destination.isActive, pasteboard.changeCount == change, !secureInput() {
+            automatic = KeystrokePoster.postPaste(keyCode: destination.pasteKeyCode, to: destination.pid)
+            if !automatic { fallback = .eventCreationFailed }
+        } else {
+            automatic = false
+        }
+        let duration = automatic ? options.restoreDelay : options.manualPasteDuration
+        let deadline = ContinuousClock.now + min(max(duration, .zero), .seconds(30))
+        pending = Lease(snapshot: snapshot, changeCount: change, automatic: automatic, deadline: deadline)
+        if secureInput() {
+            restoreLease()
+            return automatic ? .inserted(method: .paste) : .blocked(reason: .secureInput)
+        }
+        if !automatic, pasteboard.changeCount != change {
+            restoreLease()
+            return .blocked(reason: .clipboardUnavailable)
+        }
+        restoration?.cancel()
+        restoration = Task { [weak self] in
+            do { try await ContinuousClock().sleep(until: deadline) }
+            catch { return }
+            await self?.restore(expected: change)
+        }
+        return automatic ? .inserted(method: .paste) : .copiedToClipboard(reason: fallback)
     }
 
-    private func copyOnly(_ text: String, reason: FallbackReason) -> Outcome {
-        pendingRestore = nil
-        // 留给用户手动粘贴的文字不打"临时"标记，剪贴板历史工具可以正常记录。
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
-        Log.insert.notice("文字只写入剪贴板，原因：\(reason.rawValue, privacy: .public)")
-        return .copiedToClipboard(reason: reason)
+    private func owns(_ lease: Lease) -> Bool { pasteboard.changeCount == lease.changeCount }
+
+    private func stillFocused(_ element: AXUIElement?, in target: Target) -> Bool {
+        guard target.isActive else { return false }
+        guard let element else { return true }
+        return AccessibilityText.focusedElement(in: target.pid).map { CFEqual(element, $0) } == true
     }
 
-    // MARK: - 调试与验证
+    private func restore(expected: Int) {
+        guard pending?.changeCount == expected else { return }
+        restoreLease()
+    }
 
-    /// 焦点输入框的摘要，用于调试菜单记录"输入前后"的变化。
+    /// 仅保留旧调试菜单需要的定位元数据。
     public struct FocusReport: Sendable, CustomStringConvertible {
         public var appName: String?
         public var role: String?
-        public var valueLength: Int?
         public var selectedTextSettable: Bool
         public var isSecureField: Bool
         public var description: String {
-            "应用=\(appName ?? "?") 角色=\(role ?? "?") 值长度=\(valueLength.map(String.init) ?? "读不到") 可写选中=\(selectedTextSettable) 密码框=\(isSecureField)"
+            "应用=\(appName ?? "?") 角色=\(role ?? "?") 可写选中=\(selectedTextSettable) 密码框=\(isSecureField)"
         }
     }
 
-    public func focusReport() async -> FocusReport? {
+    public func focusReport() -> FocusReport? {
         guard AXIsProcessTrusted(), let element = AccessibilityText.focusedElement() else { return nil }
         let info = AccessibilityText.info(element)
-        let name = await MainActor.run { NSRunningApplication(processIdentifier: info.appPID)?.localizedName }
-        return FocusReport(appName: name, role: info.role, valueLength: info.valueLength,
-                           selectedTextSettable: info.selectedTextSettable, isSecureField: info.isSecure)
+        let name = NSRunningApplication(processIdentifier: info.appPID)?.localizedName
+        return FocusReport(appName: name, role: info.role, selectedTextSettable: info.selectedTextSettable,
+                           isSecureField: info.isSecure)
     }
 
-    /// 焦点输入框的内容里是否包含某段文字；读不到内容时返回 nil。只用于验证，不记录内容本身。
-    public func focusedValueContains(_ needle: String) -> Bool? {
-        guard AXIsProcessTrusted(), let element = AccessibilityText.focusedElement(),
-              let value = AccessibilityText.string(element, kAXValueAttribute)
-        else { return nil }
-        return value.contains(needle)
-    }
+    /// 兼容尚未合入的旧调试菜单。目标是否收到文字由专用测试窗口自行确认。
+    @available(*, deprecated, message: "送达不读回目标正文，请使用专用测试窗口")
+    public func focusedValueContains(_: String) -> Bool? { nil }
 }

@@ -1,22 +1,21 @@
 import ApplicationServices
 import Foundation
 
-/// 通过辅助功能接口读写当前焦点输入框。所有调用都是跨进程通信，对方无响应时会卡住，
-/// 所以只在后台调用，并把超时压到 1 秒。
+/// 读取焦点元素的类型与进程标识，按需写入选中文字。所有调用都是跨进程通信，对方无响应时会卡住，
+/// 所以只在后台调用，单次调用超时 150 毫秒。
 enum AccessibilityText {
-    static let timeout: Float = 1.0
+    static let timeout: Float = 0.15
 
-    /// 焦点元素的摘要，用于调试和验证（不含正文内容本身，只有长度和是否包含某段文字）。
+    /// 焦点元素的摘要，仅包含定位和写入需要的元数据。
     struct FocusInfo: Sendable {
         var appPID: pid_t
         var role: String?
-        var valueLength: Int?
         var selectedTextSettable: Bool
         var isSecure: Bool
     }
 
-    static func focusedElement() -> AXUIElement? {
-        let system = AXUIElementCreateSystemWide()
+    static func focusedElement(in pid: pid_t? = nil) -> AXUIElement? {
+        let system = pid.map(AXUIElementCreateApplication) ?? AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, timeout)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value) == .success,
@@ -27,7 +26,7 @@ enum AccessibilityText {
         return element
     }
 
-    static func string(_ element: AXUIElement, _ attribute: String) -> String? {
+    private static func string(_ element: AXUIElement, _ attribute: String) -> String? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
         return value as? String
@@ -36,17 +35,28 @@ enum AccessibilityText {
     static func info(_ element: AXUIElement) -> FocusInfo {
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
-        var settable = DarwinBoolean(false)
-        AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable)
         let role = string(element, kAXRoleAttribute)
-        let subrole = string(element, kAXSubroleAttribute)
-        return FocusInfo(appPID: pid, role: role, valueLength: string(element, kAXValueAttribute)?.count,
-                         selectedTextSettable: settable.boolValue,
-                         isSecure: subrole == (kAXSecureTextFieldSubrole as String))
+        return FocusInfo(appPID: pid, role: role, selectedTextSettable: isSelectedTextSettable(element),
+                         isSecure: isSecure(element))
+    }
+
+    static func supportsSelectionWrite(_ element: AXUIElement) -> Bool {
+        let role = string(element, kAXRoleAttribute)
+        return (role == kAXTextFieldRole || role == kAXTextAreaRole) && isSelectedTextSettable(element)
+    }
+
+    private static func isSelectedTextSettable(_ element: AXUIElement) -> Bool {
+        var settable = DarwinBoolean(false)
+        let result = AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable)
+        return result == .success && settable.boolValue
+    }
+
+    static func isSecure(_ element: AXUIElement) -> Bool {
+        string(element, kAXSubroleAttribute) == (kAXSecureTextFieldSubrole as String)
     }
 
     /// 用"替换选中文字"的方式在光标处写入。返回系统报告的结果；
-    /// 注意不少应用（Electron、部分网页）会报告成功却没有真正写入，调用方需要另行核对。
+    /// 系统回执只代表写入请求成功。不得读取其他应用的正文确认。
     static func insertAtSelection(_ text: String, into element: AXUIElement) -> AXError {
         AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString)
     }

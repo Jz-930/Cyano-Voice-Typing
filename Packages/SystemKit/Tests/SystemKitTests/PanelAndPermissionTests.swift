@@ -199,10 +199,86 @@ struct PasteboardTests {
     @Test func 只写剪贴板模式不碰按键() async {
         let pb = makePasteboard()
         defer { pb.releaseGlobally() }
-        let inserter = TextInserter(pasteboardName: pb.name, bundleID: "test")
+        let inserter = TextInserter(options: .init(), pasteboardName: pb.name, bundleID: "test", secureInput: { false })
         let r = await inserter.insert("长文本\n" + String(repeating: "测试 test 🎤 ", count: 500), method: .clipboardOnly)
         #expect(r == .copiedToClipboard(reason: .requested))
         #expect(pb.string(forType: .string)?.hasPrefix("长文本\n") == true)
         #expect(await inserter.insert("", method: .paste) == .empty)
     }
+
+    @Test func 重叠手动退路恢复最初板且带临时标记() async {
+        let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
+        pb.setString("原文", forType: .string)
+        let inserter = TextInserter(options: .init(), pasteboardName: pb.name, bundleID: "test", secureInput: { false })
+        #expect(await inserter.insert("第一次", method: .clipboardOnly) == .copiedToClipboard(reason: .requested))
+        #expect(await inserter.insert("第二次", method: .clipboardOnly) == .copiedToClipboard(reason: .requested))
+        #expect(pb.string(forType: .string) == "第二次")
+        #expect(pb.pasteboardItems?.first?.types.contains(PasteboardMarkers.transient) == true)
+        await inserter.finish()
+        #expect(pb.string(forType: .string) == "原文")
+        #expect(await inserter.insert("退出后", method: .clipboardOnly) == .blocked(reason: .cancelled))
+    }
+
+    @Test func 用户新复制优先且可作为下一次恢复的原板() async {
+        let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
+        let inserter = TextInserter(options: .init(), pasteboardName: pb.name, bundleID: "test", secureInput: { false })
+        _ = await inserter.insert("临时", method: .clipboardOnly)
+        pb.clearContents()
+        pb.setString("用户新复制", forType: .string)
+        await inserter.restorePendingClipboard()
+        #expect(pb.string(forType: .string) == "用户新复制")
+
+        _ = await inserter.insert("临时", method: .clipboardOnly)
+        pb.clearContents()
+        pb.setString("又复制一次", forType: .string)
+        _ = await inserter.insert("第二次临时", method: .clipboardOnly)
+        await inserter.finish()
+        #expect(pb.string(forType: .string) == "又复制一次")
+    }
+
+    @Test func 手动退路到期时恢复板() async throws {
+        let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
+        pb.setString("原文", forType: .string)
+        var options = TextInserter.Options()
+        options.manualPasteDuration = .milliseconds(25)
+        options.restoreClipboard = false
+        let inserter = TextInserter(options: options, pasteboardName: pb.name, bundleID: "test", secureInput: { false })
+        #expect(options.restoreClipboard)
+        #expect(await inserter.insert("临时", method: .clipboardOnly) == .copiedToClipboard(reason: .requested))
+        let deadline = ContinuousClock.now + .seconds(1)
+        while pb.string(forType: .string) != "原文", ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(pb.string(forType: .string) == "原文")
+    }
+
+    @Test(arguments: TextInserter.Method.allCases)
+    func 安全输入下各种送达方式均不写板(method: TextInserter.Method) async {
+        let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
+        pb.setString("原文", forType: .string)
+        let before = pb.changeCount
+        let inserter = TextInserter(options: .init(), pasteboardName: pb.name, bundleID: "test", secureInput: { true })
+        #expect(await inserter.insert("测试", method: method) == .blocked(reason: .secureInput))
+        #expect(pb.changeCount == before)
+        #expect(pb.string(forType: .string) == "原文")
+    }
+
+    @Test func 无法复制签发方的文件承诺时完整保留原板() async {
+        let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
+        let promise = NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-content-type")
+        let original = NSPasteboardItem()
+        original.setString("public.text", forType: promise)
+        pb.writeObjects([original])
+        let before = pb.changeCount
+        let inserter = TextInserter(options: .init(), pasteboardName: pb.name, bundleID: "test", secureInput: { false })
+        #expect(await inserter.insert("测试", method: .clipboardOnly) == .blocked(reason: .clipboardUnavailable))
+        #expect(pb.changeCount == before)
+        #expect(pb.string(forType: promise) == "public.text")
+    }
+
 }

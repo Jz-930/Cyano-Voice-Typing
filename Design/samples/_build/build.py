@@ -666,22 +666,23 @@ const EXTRA_TILES = () => '';
 )
 
 B = dict(
-    key='B', out='b', title='方向 B · 刘海延伸',
-    h1='方向 B · 刘海延伸',
-    pos='从刘海里长出来的一条玻璃，永远只占一行。',
-    why='浮窗贴在菜单栏下方、刘海正下方。还没说话时是一截和刘海差不多宽、30 点高的玻璃，像刘海往下伸了一点；开口后左右对称拉宽成一行 17 点大字，再长也不换行，旧字向左滚走、左沿淡出。底边一根 2 点细线专门表达进度：加载时是灰色进度，处理中是青绿光带来回扫。完成后整条收回刘海。动效气质：干脆、精确，只做水平方向的伸缩。',
-    hud_note='位置：屏幕顶部、刘海正下方（无刘海的屏幕放在菜单栏下方居中）。不抢焦点，不接收键盘；只有出错时的按钮可以点。',
+    key='B', out='b', title='方向 B · 顶部细条',
+    h1='方向 B · 顶部细条',
+    pos='菜单栏下方正中的一条玻璃，永远只占一行。',
+    why='浮窗悬在屏幕顶部正中、菜单栏下方 8 点，是一颗独立的玻璃胶囊，不和摄像头开孔相连。还没说话时只有 30 点高、约 120 点宽；开口后左右对称拉宽成一行 17 点大字，再长也不换行，旧字向左滚走、左沿淡出。底边一根 2 点细线专门表达进度：加载时是灰色进度，处理中是青绿光带来回扫。完成后向上收起。动效气质：干脆、精确，只做水平方向的伸缩。',
+    hud_note='位置：屏幕顶部正中、菜单栏下方 8 点，有没有摄像头开孔都一样。不抢焦点，不接收键盘；只有出错时的按钮可以点。',
     menu_note='图标是一截胶囊，录音中实心并在旁边显示计时。',
-    notch_in_menubar=True,
+    notch_in_menubar=False,
     mb_idle=ic('notch', 16, 1.5),
     mb_load=f'<span style="opacity:.4">{ic("notch", 16, 1.5)}</span>',
     mb_rec='<span class="recpill" style="padding:0 7px">0:07</span>',
     mb_err=ic('notch', 16, 1.5) + '<b style="font:600 11px var(--font)">!</b>',
     css=r"""
 :root { --t-size: 160ms; --e-size: cubic-bezier(.3,0,.2,1); }
-.hud.B { left: 50%; top: 24px; translate: -50% 0; border-radius: 8px 8px 18px 18px; overflow: hidden; transform-origin: 50% 0; }
+.hud.B { left: 50%; top: 32px; translate: -50% 0; border-radius: 20px; overflow: hidden; transform-origin: 50% 0; }
 .B .in { display: flex; align-items: center; justify-content: center; gap: 10px; height: 100%; min-height: 40px; padding: 0 18px 0 14px; }
-.B.tiny .in { min-height: 30px; min-width: 150px; padding: 0 16px; }
+.B.tiny { border-radius: 15px; }
+.B.tiny .in { min-height: 30px; min-width: 120px; padding: 0 16px; }
 .B .b.tk { width: 470px; }
 .B .rail { position: absolute; left: 14px; right: 14px; bottom: 0; height: 2px; border-radius: 1px; overflow: hidden; }
 .B .rail i { position: absolute; top: 0; bottom: 0; left: 0; background: var(--accent); }
@@ -696,19 +697,19 @@ B = dict(
 @keyframes bOut { to { opacity: 0; transform: translateY(-6px) scaleX(.35); } }
 .mbar.b { background: var(--glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
 .docwin.b { left: 8%; right: 8%; top: 96px; height: 120px; }
-.screen .mbar.b { height: 24px; } .screen .notch { width: 200px; height: 24px; }
-.screen .hud.B { top: 26px; }
+.screen .mbar.b { height: 24px; }
+.screen .hud.B { top: 32px; }
 .screen .docwin.b { left: 200px; right: 200px; top: 160px; height: 600px; }
 """,
     js=r"""
 const TARGET = '.never', XF = '.in';
 const NOTES = {
   loading: '已在录音；灰色声波加底边灰色进度线表示模型还在加载，就绪后自动补送。',
-  idle: '一截和刘海差不多宽的玻璃，四根青绿声波轻轻呼吸。',
+  idle: '菜单栏下方一颗 30 点高的小胶囊，四根青绿声波轻轻呼吸。',
   preview: '左右对称拉宽成一行 17 点大字；预览只在这里显示，不输入。',
   long: '永远一行：新字从右边进来，旧字往左滚、左沿淡出。',
   processing: '再按一次立刻切换：底边青绿光带来回扫，文字转灰；先收约 1 秒尾音。',
-  done: '对勾弹出、底线走满，然后整条向上收回刘海。',
+  done: '对勾弹出、底线走满，然后整条向上收起淡出。',
   copied: '文字无法直接输入时改为复制，提示用 ⌘V 粘贴。',
   error: '录音保留，点"重试"不用重说；× 丢弃。不会自动消失。',
   mic: '已录部分保留；可重试，或去菜单换麦克风。'
@@ -729,19 +730,19 @@ function HUD(s, o) {
     case 'mic': return wrap('glass', ICON.micoff, '<span class="st">麦克风断开</span><span class="st2"> · 已保留 0:09</span>', `<button class="kbtn">${ICON.retry}重试</button>`);
   }
 }
-const DESK = (inner) => `<div class="mbar b"></div><div class="notch"></div><div class="docwin b"><i></i><i></i><i></i></div>${inner}`;
+const DESK = (inner) => `<div class="mbar b"></div><div class="docwin b"><i></i><i></i><i></i></div>${inner}`;
 const EXTRA_TILES = () => '';
 """,
-    sizes=[('无字、加载、完成', '高 30，宽约 150（与刘海相当）'), ('一行预览', '高 40，宽随文字，最宽 560'),
-           ('圆角', '上 8、下 18，像从刘海垂下'), ('位置', '菜单栏下方 2，与刘海居中对齐'), ('底边进度线', '2 点高，左右各缩进 14')],
-    motion=[('出现（按下快捷键）', '220ms', 'cubic-bezier(.3,0,.2,1)', '从刘海下方向两侧拉开（横向 0.35→1）并下移 8'),
+    sizes=[('无字、加载、完成', '高 30，宽约 120，圆角 15'), ('一行预览', '高 40，宽随文字，最宽 560'),
+           ('圆角', '一行时 20（全圆）'), ('位置', '屏幕水平居中，菜单栏下方 8；不与摄像头开孔相连'), ('底边进度线', '2 点高，左右各缩进 14')],
+    motion=[('出现（按下快捷键）', '220ms', 'cubic-bezier(.3,0,.2,1)', '从菜单栏下方向两侧拉开（横向 0.35→1）并下移 8'),
             ('加载 → 聆听', '160ms', '同上', '灰色进度线淡出，声波变青绿'),
             ('无字 → 有字', '160ms', '同上', '左右对称拉宽到文字宽度，内容交叉淡入'),
             ('每出一个字', '0ms 出字 + 140ms', 'ease-out', '字立刻上屏只做透明度；宽度 160ms 跟上'),
             ('超出一行', '0ms', '—', '不换行不长高：宽定格 560，旧字直接左移，左沿 44 点淡出'),
             ('聆听 → 处理', '160ms', '同上', '声波换成旋转弧，文字转灰，底边青绿光带来回扫（0.9s 一趟）'),
             ('处理 → 完成', '160ms', '同上', '光带走满，对勾弹出，条收窄'),
-            ('完成 → 消失', '停 600ms 后 180ms', 'cubic-bezier(.4,0,1,1)', '向上缩回刘海（横向 1→0.35、上移 6、淡出）'),
+            ('完成 → 消失', '停 600ms 后 180ms', 'cubic-bezier(.4,0,1,1)', '向上收起（横向 1→0.35、上移 6、淡出）'),
             ('出错 / 麦克风中断', '160ms', '同"无字 → 有字"', '拉宽露出按钮；不自动消失')],
 )
 

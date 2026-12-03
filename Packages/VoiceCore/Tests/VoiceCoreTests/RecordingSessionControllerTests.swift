@@ -2,21 +2,24 @@ import Foundation
 import Testing
 @testable import VoiceCore
 
-/// 记录送达的文字；可以让前几次送达失败。
+/// 记录送达的文字；可以让前几次送达失败，可以指定报告的送达方式。
 actor RecordingDelivery: TextDelivering {
     private(set) var texts: [String] = []
     private var failures: Int
+    private let method: DeliveryMethod
 
-    init(failures: Int = 0) {
+    init(failures: Int = 0, method: DeliveryMethod = .inserted) {
         self.failures = failures
+        self.method = method
     }
 
-    func deliver(_ text: String) async throws {
+    func deliver(_ text: String) async throws -> DeliveryMethod {
         if failures > 0 {
             failures -= 1
             throw EngineError.recognitionFailed("模拟送达失败")
         }
         texts.append(text)
+        return method
     }
 }
 
@@ -77,7 +80,7 @@ struct RecordingSessionControllerTests {
         let texts = await rig.delivery.texts
         #expect(texts.count == 1)
         #expect(texts.first?.isEmpty == false)
-        #expect(log.events == [.delivered(texts.first ?? "")])
+        #expect(log.events == [.delivered(texts.first ?? "", .inserted)])
         #expect(controller.lastDeliveredText == texts.first)
         let requests = await rig.engine.requests
         #expect(requests.contains(.preview))
@@ -197,6 +200,18 @@ struct RecordingSessionControllerTests {
         await waitUntil(3, "重试后回到空闲") { controller.phase == .idle }
         #expect(await rig.delivery.texts.count == 1)
         #expect(await rig.engine.requests.filter { $0 == .final }.count == finalsBefore)
+    }
+
+    @Test func 退回剪贴板时事件带上送达方式() async {
+        let (rig, log) = Self.makeRig(delivery: RecordingDelivery(method: .copiedToClipboard))
+        let controller = rig.controller
+        controller.start()
+        try? await Task.sleep(for: .milliseconds(300))
+        controller.stop()
+        await waitUntil(3, "回到空闲") { controller.phase == .idle }
+        let text = await rig.delivery.texts.first ?? ""
+        #expect(!text.isEmpty)
+        #expect(log.events == [.delivered(text, .copiedToClipboard)])
     }
 
     @Test func 后处理对预览和最终结果一致生效() async {

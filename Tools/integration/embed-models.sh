@@ -21,13 +21,18 @@ while read -r checksum relative_path; do
         fail "缺少独立的模型文件：$relative_path"
 done < "$manifest"
 
-# 更新 Xcode 产物后校验写入应用的副本。目录仅用于这一步生成的模型。
-/bin/rm -rf "$destination"
+# 先校验暂存副本。暂存目录与产物在同一卷，避免复制失败时破坏已有模型。
+/bin/mkdir -p "${destination%/*}"
+staging="$(/usr/bin/mktemp -d "${destination%/*}/.cyano-models.XXXXXXXX")"
+trap '/bin/rm -rf "$staging"' EXIT
+/bin/chmod 0755 "$staging"
 while read -r _ relative_path; do
-    target="$destination/$relative_path"
+    target="$staging/$relative_path"
     /bin/mkdir -p "${target%/*}"
     /bin/cp -c "$source_root/$relative_path" "$target"
     /bin/chmod 0644 "$target"
 done < "$manifest"
-(cd "$destination" && /usr/bin/shasum -a 256 -c "$manifest") ||
+(cd "$staging" && /usr/bin/shasum -a 256 -c "$manifest") ||
     fail "随包模型文件与固定版本不符"
+/bin/rm -rf "$destination"
+/bin/mv "$staging" "$destination"

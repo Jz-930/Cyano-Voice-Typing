@@ -1,0 +1,20 @@
+[
+  {
+    "name": "Qwen3-ASR-1.7B-MLX-8bit",
+    "source": "https://huggingface.co/aufklarer/Qwen3-ASR-1.7B-MLX-8bit/tree/e5450a26d1fd417c45fc9c405651ddc3180a27a6\n上游：Qwen/Qwen3-ASR-1.7B。由 aufklarer 发布 MLX 8 位量化转换。",
+    "license": "Apache-2.0",
+    "licenseFile": "Apache-2.0-Qwen3-ASR.txt"
+  },
+  {
+    "name": "Qwen3-ASR-0.6B-MLX-8bit",
+    "source": "https://huggingface.co/aufklarer/Qwen3-ASR-0.6B-MLX-8bit/tree/0bfa1071b35e137d32e5beba0ee42e2ca917b878\n上游：Qwen/Qwen3-ASR-0.6B。模型卡说明以 mlx-audio 0.3.1 转换至 MLX，并标为 8 位量化，当前副本由 aufklarer 发布。",
+    "license": "Apache-2.0",
+    "licenseFile": "Apache-2.0-Qwen3-ASR.txt"
+  },
+  {
+    "name": "Silero-VAD-v6.2.1-MLX",
+    "source": "https://huggingface.co/aufklarer/Silero-VAD-v6.2.1-MLX/tree/0046cea48b26401909b24292b688fbc9b6322bc5\n上游：snakers4/silero-vad v6.2.1。由 aufklarer 发布 MLX Float32 格式转换。",
+    "license": "MIT",
+    "licenseFile": "MIT-Silero-VAD.txt"
+  }
+]

@@ -11,18 +11,24 @@ enum EngineSetup {
         ("模拟引擎（不加载模型）", .simulated),
     ]
 
-    /// 模型根目录。顺序：环境变量 `CYANO_MODELS_ROOT` → 开发构建用主检出目录的 `models/` → 应用支持目录。
-    /// 只算路径，不碰磁盘（可以在主线程调用）。
+    /// 正式构建从签名应用包加载模型。开发构建仍可使用本机模型目录。
+    /// 只算路径，不碰模型文件，可以在主线程调用。
     static let modelsRoot: URL = {
-        if let override = ProcessInfo.processInfo.environment["CYANO_MODELS_ROOT"], !override.isEmpty {
-            return URL(filePath: override, directoryHint: .isDirectory)
-        }
         #if DEBUG
+            if let override = ProcessInfo.processInfo.environment["CYANO_MODELS_ROOT"], !override.isEmpty {
+                return URL(filePath: override, directoryHint: .isDirectory)
+            }
             return developmentModelsRoot
         #else
-            return ModelLocation.applicationSupportRoot
+            return bundledModelsRoot(in: .main)
         #endif
     }()
+
+    static func bundledModelsRoot(in bundle: Bundle) -> URL {
+        let resources = bundle.resourceURL
+            ?? bundle.bundleURL.appending(path: "Contents/Resources", directoryHint: .isDirectory)
+        return resources.appending(path: "Models", directoryHint: .isDirectory)
+    }
 
     #if DEBUG
         /// 开发构建：从源码路径推出主检出目录（在 worktree 里时取 `.claude/worktrees/` 之前的部分），用它的 `models/`。
@@ -36,7 +42,7 @@ enum EngineSetup {
         }
     #endif
 
-    static func makeEngine(for choice: EngineChoice) -> any SpeechEngine {
+    static func makeEngine(for choice: EngineChoice, modelsRoot: URL = Self.modelsRoot) -> any SpeechEngine {
         EngineFactory.makeEngine(for: choice, modelsRoot: modelsRoot)
     }
 

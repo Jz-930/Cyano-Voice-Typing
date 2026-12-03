@@ -18,6 +18,9 @@ final class DebugTriggers {
         register("selfCheckSettings") { [weak model] in
             Task { await model?.debugCheckSettings() }
         }
+        register("selfCheckRecordingStart") { [weak model] in
+            Task { await model?.debugCheckStartDuringTransition() }
+        }
         register("cancel") { [weak model] in model?.cancelSession() }
         register("engine.primary") { [weak model] in model?.chooseEngine(.primary) }
         register("engine.lightweight") { [weak model] in model?.chooseEngine(.lightweight) }

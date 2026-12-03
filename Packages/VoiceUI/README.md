@@ -106,19 +106,18 @@ Window(VoiceUIText.settingsWindowTitle, id: "settings") {
 OnboardingView(state: onboardingState, actions: onboardingActions)   // 宽 560，放进自己的窗口
 ```
 
-#### C-03 改了哪些字段（系统线照这张表改 `App/Sources/AppModel+Interface.swift`）
+#### 应用如何接入模型、快捷键与许可声明
 
-模型随安装包自带、界面上只叫"完整""轻型"（D25）。旧写法都还能编译，但标成了"已弃用"，编译时会提示改成新写法；改完后下一轮可以把旧写法删掉。
+模型随安装包自带。界面上只使用「完整」和「轻型」，模型名称和许可由关于页展示。
 
-| 位置 | 改成 | 旧写法（已弃用） |
-| --- | --- | --- |
-| 引擎 | `EngineOption(id:tier:state:sizeLabel:memoryBytes:)`，`tier` 传 `.full`（完整）或 `.light`（轻型），名称和说明由界面给："完整 · 更准，占内存多一些""轻型 · 更快，占内存少" | `EngineOption(id:title:detail:…)`：会把"千问 1.7B（8 位）"这类名字带到界面上 |
-| 引擎状态 | 没有下载了：`.downloading` 已删除。`.notDownloaded` 只表示"安装包里缺这个模型"（开发期才会有），显示"未安装"、不可选；`.downloaded` 显示"未加载 · 用时自动加载"；`.failed(message:)` 显示"加载失败：…"，不再有"重新下载"按钮 | — |
-| 设置回调 | `SettingsActions(requestPermission:setLevelMonitoring:showOnboarding:open:)` | 带 `downloadEngine:` `cancelDownload:` 的那个：两个下载回调被忽略 |
-| 快捷键不可用的原因 | **新增** `SettingsStatus.hotkeyIssue: String?`：一句话，比如"“⌥ Space”不可用：已被占用。仍使用 右 ⌘ ×2"；能用时传 nil。显示在"快捷键"分组里、紧挨着当前快捷键。App 现有的 `hotkeyError` 可以直接传进来。三种方式全关时界面自己会提示，不用传 | — |
-| 第三方声明 | **新增** `SettingsStatus.thirdPartyNotices: [ThirdPartyNotice]`，每条是 `ThirdPartyNotice(name:source:license:text:)`：名称、来源或版权行、许可证名、许可证全文。显示在"关于 › 第三方声明"，可滚动、可选中复制。这是界面上唯一出现模型名字的地方。想直接打开这一页：`SettingsView(…, opensThirdPartyNotices: true)` | `SettingsLink.acknowledgements`：界面不再发出，留着只为 App 现有的 `switch` 能编译 |
-| 首次引导 | `OnboardingState(permissions:hotkeyInstruction:)`；必需的权限（麦克风、辅助功能）都给了就能继续 | 带 `model:` 的那个：`model` 被忽略，`OnboardingModelStatus` 整个类型已弃用 |
-| 引导回调 | `OnboardingActions(requestPermission:later:finish:)` | 带 `prepareModel:` 的那个：被忽略 |
+| 位置 | App 接入 |
+| --- | --- |
+| 引擎选项 | `EngineOption(id:tier:state:sizeLabel:memoryBytes:)`；`tier` 为 `.full` 或 `.light` |
+| 引擎状态 | `.notDownloaded` 表示安装包缺少模型，`.downloaded` 表示已安装、用时加载；`.failed(message:)` 显示本地化的失败说明 |
+| 设置回调 | `SettingsActions` 接入权限、主动电平检查、组合键录制、清空数据、引导及项目主页 |
+| 快捷键反馈 | `SettingsStatus.hotkeyIssue` 提供冲突或权限说明；`setShortcutCapture` 让 App 在录制组合键时暂停全局快捷键 |
+| 第三方声明 | `SettingsStatus.thirdPartyNotices` 提供名称、来源、许可证和全文；`SettingsView(…, opensThirdPartyNotices: true)` 可直接打开声明页 |
+| 首次引导 | `OnboardingState(permissions:hotkeyInstruction:)` 只显示权限；麦克风和辅助功能为必需项 |
 
 界面上不出现"千问"、参数量、位数：有一项单元测试把所有样例和档位文案扫一遍（`noModelNamesInUI`）。App 自己拼的文字（比如菜单栏"需要处理：…"、`failed(message:)` 的原因、`hotkeyIssue`）界面原样显示，也请不要带模型名。
 

@@ -33,7 +33,6 @@ final class AppModel {
     private(set) var panelPosition: PanelPositionPreference
     private(set) var engineMemoryBytes: Int64?
     private(set) var engineWasLoaded = false
-    private(set) var activeEngineChoice: EngineChoice
     private(set) var microphones: [MicrophoneOption] = []
     private(set) var defaultMicrophoneName: String?
     private(set) var inputTestLevel: Float = 0
@@ -62,9 +61,6 @@ final class AppModel {
     @ObservationIgnored private var inputDeviceTask: Task<Void, Never>?
     @ObservationIgnored private var inputMeterTask: Task<Void, Never>?
     @ObservationIgnored private var startTask: Task<Void, Never>?
-    @ObservationIgnored private var clipboardCleanup: Task<Void, Never>?
-    @ObservationIgnored private var engineTransition: Task<Void, Never>?
-    @ObservationIgnored private var releaseRequested = false
     @ObservationIgnored private var isQuitting = false
     @ObservationIgnored private var isResetting = false
     @ObservationIgnored private var isCapturingShortcut = false
@@ -86,6 +82,7 @@ final class AppModel {
         @ObservationIgnored private let testTarget = DebugTextTarget()
         @ObservationIgnored private var scriptedRunActive = false
         @ObservationIgnored private var scriptedEvent: SessionEvent?
+        @ObservationIgnored private var testReplacementEngine: (any SpeechEngine)?
     #endif
 
     let log = Logger(subsystem: "com.cyano.voicetyping", category: "app")
@@ -147,7 +144,6 @@ final class AppModel {
             settings.engine = savedChoice
             try? store.save(settings)
         }
-        activeEngineChoice = savedChoice
         settingsValues = SettingsValues(
             hudPosition: SettingsBridge.hudPosition(from: position),
             temporaryClipboardOnly: prefs.temporaryClipboardOnly,
@@ -166,11 +162,12 @@ final class AppModel {
         )
         #if DEBUG
             let audio: any AudioSource = DebugDictation.isIsolated ? scriptedInput : microphone
-            let delivery: any TextDelivering = DebugDictation.isIsolated ? testTarget : systemDelivery
+            let target: any TextDelivering = DebugDictation.isIsolated ? testTarget : systemDelivery
         #else
             let audio = microphone
-            let delivery = systemDelivery
+            let target = systemDelivery
         #endif
+        let delivery = ClipboardOrderedDelivery(target: target, pendingCleanup: { policy.clipboardCleanup })
         controller = RecordingSessionController(engine: EngineSetup.makeEngine(for: settings.engine),
                                                 audioSource: audio, delivery: delivery, settings: settings)
 
@@ -358,8 +355,8 @@ final class AppModel {
         default: return
         }
         applyPendingEngineChange()
-        let state = Permissions.status(of: .microphone)
-        if state == .granted, engineTransition == nil, inputDeviceTask == nil, clipboardCleanup == nil {
+        let state = recordingPermission
+        if state == .granted, inputDeviceTask == nil {
             controller.start()
             return
         }
@@ -368,13 +365,13 @@ final class AppModel {
             guard let self else { return }
             let result = state == .notDetermined ? await Permissions.request(.microphone) : state
             guard !Task.isCancelled else { return }
-            while let transition = engineTransition ?? inputDeviceTask ?? clipboardCleanup {
+            while let transition = inputDeviceTask {
                 await transition.value
                 guard !Task.isCancelled else { return }
             }
             startTask = nil
             refreshPermissions()
-            if result == .granted, Permissions.status(of: .microphone) == .granted {
+            if result == .granted, recordingPermission == .granted {
                 controller.start()
             } else {
                 microphonePermissionIssue = true
@@ -385,6 +382,13 @@ final class AppModel {
                 hotkeys.setEscapeCapture(true)
             }
         }
+    }
+
+    private var recordingPermission: PermissionStatus {
+        #if DEBUG
+            if DebugDictation.isIsolated { return .granted }
+        #endif
+        return Permissions.status(of: .microphone)
     }
 
     private func cancelPendingStart() {
@@ -399,11 +403,11 @@ final class AppModel {
             panelModel.stage = .cancelled
             hotkeys.setEscapeCapture(false)
         }
-        if controller.cancel(), clipboardCleanup == nil {
-            clipboardCleanup = Task { [weak self] in
+        if controller.cancel(), deliveryPolicy.clipboardCleanup == nil {
+            deliveryPolicy.clipboardCleanup = Task { [weak self] in
                 guard let self else { return }
                 await inserter.restorePendingClipboard()
-                clipboardCleanup = nil
+                deliveryPolicy.clipboardCleanup = nil
             }
         }
     }
@@ -421,31 +425,29 @@ final class AppModel {
         updateSettings(values)
     }
 
-    /// 录音和可重试失败保留当前引擎。回到空闲后把最新请求应用一次。
+    var activeEngineChoice: EngineChoice {
+        let id = controller.engine.model.id
+        return SettingsBridge.engineChoice(forID: id) ?? .primary
+    }
+
+    /// 核心先更新模型指针，再等待上一模型释放。立即执行同步部分，让下一次按键不必等模型。
     private func applyPendingEngineChange() {
-        guard !isQuitting, controller.phase == .idle, engineTransition == nil,
-              controller.settings.engine != activeEngineChoice || releaseRequested else { return }
-        engineTransition = Task { [weak self] in
-            guard let self else { return }
-            while !isQuitting, controller.phase == .idle {
-                let choice = controller.settings.engine
-                if choice != activeEngineChoice {
-                    engineWasLoaded = false
-                    engineMemoryBytes = nil
-                    engineMemoryBaseline = nil
-                    await controller.replaceEngine(EngineSetup.makeEngine(for: choice))
-                    activeEngineChoice = choice
-                } else if releaseRequested {
-                    releaseRequested = false
-                    if controller.engineState == .ready || controller.engineState == .loading {
-                        await controller.unloadEngine()
-                    }
-                } else {
-                    break
-                }
+        let choice = controller.settings.engine
+        guard !isQuitting, controller.phase == .idle, choice != activeEngineChoice else { return }
+        engineWasLoaded = false
+        engineMemoryBytes = nil
+        engineMemoryBaseline = nil
+        let engine: any SpeechEngine
+        #if DEBUG
+            if DebugDictation.isIsolated, let replacement = testReplacementEngine {
+                engine = replacement
+            } else {
+                engine = EngineSetup.makeEngine(for: choice)
             }
-            engineTransition = nil
-        }
+        #else
+            engine = EngineSetup.makeEngine(for: choice)
+        #endif
+        Task.immediate { @MainActor [controller] in await controller.replaceEngine(engine) }
     }
 
     // MARK: - 设置
@@ -567,8 +569,8 @@ final class AppModel {
                 applyHotkeys(plan.effectiveHotkeys)
             }
             updateInputDevice(nil)
-            releaseRequested = true
             applyPendingEngineChange()
+            Task.immediate { @MainActor [controller] in await controller.unloadEngine() }
         }
     }
 
@@ -586,7 +588,6 @@ final class AppModel {
         cancelPendingStart()
         setInputMeter(false)
         placementTask?.cancel()
-        engineTransition?.cancel()
         hotkeys.suspend()
         controller.shutdown()
         panelModel.previewText = ""
@@ -633,6 +634,13 @@ final class AppModel {
 
     /// 刷新设备列表和默认设备名。仅查询设备属性。
     func refreshMicrophones() {
+        #if DEBUG
+            if DebugDictation.isIsolated {
+                microphones = [MicrophoneOption(id: "fixture-input", name: "隔离测试麦克风")]
+                defaultMicrophoneName = "隔离测试麦克风"
+                return
+            }
+        #endif
         microphoneCatalogTask?.cancel()
         microphoneCatalogTask = Task {
             let devices = await MicrophoneAudioSource.inputDevices()
@@ -995,6 +1003,66 @@ final class AppModel {
             DebugDictation.log.notice("隔离设置检查：偏好迁移=\(migrationOK) 设置落盘=\(settingsOK) 清空=\(resetOK) 旧缓存=\(cache.removed) 链接防护=\(cache.blockedLink)")
         }
 
+        func debugCheckStartDuringTransition() async {
+            guard DebugDictation.isIsolated, !scriptedRunActive, !isQuitting, controller.phase == .idle else { return }
+            scriptedRunActive = true
+            scriptedEvent = nil
+            let initialChoice = controller.settings.engine
+            let oldUnload = DebugStepGate()
+            let newLoad = DebugStepGate()
+            let priorClipboard = DebugStepGate()
+            let old = DebugGatedEngine(model: .qwen3ASR1_7B8bit, unloadGate: oldUnload)
+            let next = DebugGatedEngine(model: EngineModel(id: "simulated", displayName: "隔离测试", approximateBytes: 0),
+                                        loadGate: newLoad)
+            defer {
+                scriptedRunActive = false
+                scriptedEvent = nil
+                testReplacementEngine = nil
+                if controller.phase != .idle { cancelSession() }
+                testTarget.clear()
+                chooseEngine(initialChoice)
+            }
+            await controller.replaceEngine(old)
+            await deliveryPolicy.clipboardCleanup?.value
+            deliveryPolicy.clipboardCleanup = Task { await priorClipboard.wait() }
+            testReplacementEngine = next
+            testTarget.open()
+            await scriptedInput.setSamples(Array(repeating: 0.5, count: SpeechAudio.sampleRate))
+            chooseEngine(.simulated)
+            requestRecording()
+            let installedImmediately = controller.phase == .recording && controller.engine === next
+
+            let capturedWhileUnloading = await debugWait {
+                let unloading = await oldUnload.hasWaiter
+                return unloading && controller.recordedDuration > 0
+            }
+            await oldUnload.allow()
+            let capturedWhileLoading = await debugWait {
+                let loading = await newLoad.hasWaiter
+                return loading && controller.recordedDuration >= 0.2
+            }
+            controller.stop()
+            await newLoad.allow()
+            let heldDelivery = await debugWait {
+                let cleaning = await priorClipboard.hasWaiter
+                return cleaning && controller.phase == .delivering && scriptedEvent == nil && testTarget.deliveries == 0
+            }
+            await priorClipboard.allow()
+            deliveryPolicy.clipboardCleanup = nil
+            let delivered = await debugWait { scriptedEvent == .delivered(.inserted) && testTarget.deliveries == 1 }
+            let keptFirstSample = await next.keptFirstSample
+            DebugDictation.log.notice("隔离开头检查：立即录音=\(installedImmediately) 卸载中录音=\(capturedWhileUnloading) 加载中录音=\(capturedWhileLoading) 送达等恢复=\(heldDelivery) 首样未丢=\(keptFirstSample) 单次送达=\(delivered)")
+        }
+
+        private func debugWait(_ predicate: () async -> Bool) async -> Bool {
+            let expiry = ContinuousClock.now + .seconds(3)
+            while !isQuitting, ContinuousClock.now < expiry {
+                if await predicate() { return true }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            return false
+        }
+
         func runScriptedSession(_ samples: [Float]) async {
             guard DebugDictation.isIsolated, !scriptedRunActive, !isQuitting, !isResetting, controller.phase == .idle else { return }
             scriptedRunActive = true
@@ -1004,7 +1072,6 @@ final class AppModel {
                 scriptedRunActive = false
                 testTarget.clear()
             }
-            await engineTransition?.value
             guard !isQuitting, !isResetting, controller.phase == .idle else { return }
             testTarget.open()
             await scriptedInput.setSamples(samples)
@@ -1013,7 +1080,7 @@ final class AppModel {
                 return
             }
             let start = ContinuousClock.now
-            controller.start()
+            requestRecording()
             try? await Task.sleep(for: .seconds(Double(samples.count) / 16_000 + 0.3))
             if scriptedEvent == nil { controller.stop() }
             let stop = ContinuousClock.now
@@ -1048,4 +1115,19 @@ private extension SessionPhase {
 private final class DeliveryPolicy {
     var method: TextInserter.Method = .paste
     var lastOutcome: TextInserter.Outcome?
+    var clipboardCleanup: Task<Void, Never>?
+}
+
+
+/// 音频无需等待剪贴板恢复。只有后一次结果真正送达前，才让上一次恢复先完成。
+private struct ClipboardOrderedDelivery: TextDelivering {
+    let target: any TextDelivering
+    let pendingCleanup: @MainActor @Sendable () -> Task<Void, Never>?
+
+    func deliver(_ text: String) async throws -> DeliveryMethod {
+        let cleanup = await pendingCleanup()
+        await cleanup?.value
+        try Task.checkCancellation()
+        return try await target.deliver(text)
+    }
 }

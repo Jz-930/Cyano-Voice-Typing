@@ -61,8 +61,10 @@ enum DebugDictation {
 final class DebugTextTarget: TextDelivering {
     private var window: NSWindow?
     private weak var output: NSTextView?
+    private(set) var deliveries = 0
 
     func open() {
+        deliveries = 0
         let frame = NSRect(x: 0, y: 0, width: 480, height: 180)
         let window = NSWindow(contentRect: frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "隔离测试 · 合成听写"
@@ -88,6 +90,7 @@ final class DebugTextTarget: TextDelivering {
     func deliver(_ text: String) async throws -> DeliveryMethod {
         guard window?.isVisible == true, let output else { throw DebugDictation.FixtureError.missingTarget }
         output.string = text
+        deliveries += 1
         let matches = output.string == text
         DebugDictation.log.notice("隔离测试已写入专用窗口：\(text.count) 字，一致=\(matches)")
         return .inserted

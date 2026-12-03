@@ -15,7 +15,7 @@ if [[ "$APP_PID" != <1-> || "$WAIT_SECONDS" != <0-60> ]]; then
   exit 2
 fi
 case "$ACTION" in
-  status|selfCheckSettings|synthDictation|cancel|quit|hotkeySystemReserved|\
+  status|selfCheckSettings|selfCheckRecordingStart|synthDictation|cancel|quit|hotkeySystemReserved|\
   engine.primary|engine.lightweight|engine.simulated|idle.30|idle.60|idle.never|\
   hud.loading|hud.listening|hud.preview|hud.previewLong|hud.processing|hud.typed|hud.copied|hud.copiedComposing|hud.copiedTarget|hud.empty|hud.failed|hud.micLost|hud.hide|\
   caret.above|caret.below|caret.clear|appearance.light|appearance.dark|appearance.system|\

@@ -15,4 +15,14 @@ if [[ -z "$WINDOW" ]]; then
   print -u2 -- "找不到指定隔离进程的 $2 窗口。"
   exit 1
 fi
+SCREEN=$(/usr/bin/osascript -l JavaScript -e '
+    ObjC.import("CoreGraphics");
+    ObjC.bindFunction("CGPreflightScreenCaptureAccess", ["bool", []]);
+    const session = ObjC.deepUnwrap($.CGSessionCopyCurrentDictionary());
+    session && !session.CGSSessionScreenIsLocked && $.CGPreflightScreenCaptureAccess() ? "ready" : "unavailable"
+')
+if [[ "$SCREEN" != ready ]]; then
+  print -u2 -- "会话已锁定或未获得窗口截图权限。"
+  exit 1
+fi
 /usr/sbin/screencapture -x -o -l "$WINDOW" "$3"

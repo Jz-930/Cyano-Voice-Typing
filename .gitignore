@@ -1,0 +1,36 @@
+# 本地参考项目（私有仓库的克隆，只供阅读，绝不提交）
+/reference/
+
+# macOS
+.DS_Store
+
+# Xcode
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# 模型权重与运行时环境（由用户或应用自行下载，不进仓库）
+/models/
+*.onnx
+*.safetensors
+*.gguf
+*.mlmodelc/
+*.mlpackage/
+.venv/
+__pycache__/
+
+# 构建产物、日志
+dist/
+*.log
+*.dmg
+*.xcarchive/
+
+# 本机 Claude 设置
+.claude/settings.local.json

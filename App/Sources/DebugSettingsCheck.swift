@@ -1,7 +1,36 @@
 #if DEBUG
 import Foundation
+import VoiceCore
 
 enum DebugSettingsCheck {
+    static func previewIntervalMigration() -> (legacyDefault: Bool, custom: Bool, versioned: Bool) {
+        let domain = "com.cyano.voicetyping.test.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: domain) else { return (false, false, false) }
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let store = UserDefaultsSettingsStore(defaults: defaults)
+        do {
+            var settings = VoiceSettings.default
+            settings.session.previewInterval = 0.7
+            try store.save(settings)
+            SettingsBridge.migratePreviewInterval(&settings, store: store, defaults: defaults)
+            let legacyDefault = settings.session.previewInterval == 0.5 && store.load().session.previewInterval == 0.5
+
+            settings.session.previewInterval = 0.7
+            try store.save(settings)
+            SettingsBridge.migratePreviewInterval(&settings, store: store, defaults: defaults)
+            let versioned = settings.session.previewInterval == 0.7 && store.load().session.previewInterval == 0.7
+
+            defaults.removePersistentDomain(forName: domain)
+            settings.session.previewInterval = 0.85
+            try store.save(settings)
+            SettingsBridge.migratePreviewInterval(&settings, store: store, defaults: defaults)
+            let custom = settings.session.previewInterval == 0.85 && store.load().session.previewInterval == 0.85
+            return (legacyDefault, custom, versioned)
+        } catch {
+            return (false, false, false)
+        }
+    }
+
     static func legacyCacheRemoval() -> (removed: Bool, blockedLink: Bool) {
         let fm = FileManager.default
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)

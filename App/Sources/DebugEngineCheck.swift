@@ -21,6 +21,7 @@ actor DebugStepGate {
 }
 
 actor DebugGatedEngine: SpeechEngine {
+    static let firstSample: Float = 0.75
     nonisolated let model: EngineModel
     private(set) var state: VoiceCore.EngineState = .unloaded
     private(set) var keptFirstSample = false
@@ -41,7 +42,7 @@ actor DebugGatedEngine: SpeechEngine {
     }
 
     func transcribe(_ request: TranscriptionRequest) async throws -> Transcription {
-        if request.purpose == .final { keptFirstSample = request.samples.first == 0.5 }
+        if request.purpose == .final { keptFirstSample = request.samples.first == Self.firstSample }
         return Transcription(text: "隔离测试结果", audioDuration: request.audioDuration, processingDuration: 0)
     }
 

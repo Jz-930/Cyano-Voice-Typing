@@ -164,6 +164,20 @@ enum SettingsBridge {
         }
     }
 
+    /// 首次升级时，将旧版默认的 0.7 秒改为 0.5 秒。以后保留保存的间隔值。
+    static func migratePreviewInterval(_ settings: inout VoiceSettings, store: UserDefaultsSettingsStore,
+                                       defaults: UserDefaults) {
+        let versionKey = "voicePreviewDefaultsVersion"
+        guard defaults.integer(forKey: versionKey) < 1 else { return }
+        if settings.session.previewInterval == 0.7 {
+            var migrated = settings
+            migrated.session.previewInterval = 0.5
+            guard (try? store.save(migrated)) != nil else { return }
+            settings = migrated
+        }
+        defaults.set(1, forKey: versionKey)
+    }
+
     // MARK: 权限
 
     static func permissionItems(from snapshot: PermissionSnapshot) -> [PermissionItem] {

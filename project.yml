@@ -65,8 +65,8 @@ targets:
         PRODUCT_MODULE_NAME: CyanoVoiceTyping
         EXECUTABLE_NAME: CyanoVoiceTyping
         CYANO_MODELS_SOURCE: "$(SRCROOT)/models"
-        MARKETING_VERSION: "0.1.1"
-        CURRENT_PROJECT_VERSION: "2"
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "3"
         GENERATE_INFOPLIST_FILE: YES
         # 菜单栏常驻，不显示 Dock 图标。
         INFOPLIST_KEY_LSUIElement: YES
@@ -88,6 +88,16 @@ targets:
     scheme:
       testTargets: []
       gatherCoverageData: false
+
+  CyanoDMGBackground:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Tools/integration/dmg-background.swift
+    settings:
+      base:
+        CODE_SIGNING_ALLOWED: NO
+    scheme: {}
 
   CyanoIntegrationBench:
     type: tool

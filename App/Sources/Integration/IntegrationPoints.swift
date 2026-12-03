@@ -133,6 +133,10 @@ final class PanelModel {
     var audioLevel: Float = 0
     /// 本次已录时长（秒）。
     var recordedDuration: TimeInterval = 0
+    /// 开始这次听写时是否启用了省电模式。
+    var powerSaving = false
+    /// 已收到本次音频流的首块有效采样，静音也算。
+    var captureStarted = false
     /// 这一次摆在哪。每次开始录音时定一次，录音过程中不变。
     var placement: PanelPlacementMode = .bottom
     /// 这一次的位置是否已经定好。开始录音时要先取光标位置（最多 250 毫秒），定好之前浮窗不出现，

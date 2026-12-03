@@ -169,6 +169,7 @@ struct RecordingSessionControllerTests {
         await waitUntil(3, "进入失败") { if case .failed = controller.phase { true } else { false } }
         guard case let .failed(failure) = controller.phase else { return }
         #expect(failure.kind == .audioInterrupted)
+        #expect(failure.audioReason == .deviceDisconnected)
         #expect(failure.canRetry)
         controller.retry()
         await waitUntil(3, "重试后回到空闲") { controller.phase == .idle }
@@ -202,6 +203,19 @@ struct RecordingSessionControllerTests {
         await waitUntil(3, "进入失败") { if case .failed = rig.controller.phase { true } else { false } }
         guard case let .failed(failure) = rig.controller.phase else { return }
         #expect(failure.kind == .audioStart)
+        #expect(failure.audioReason == .permissionDenied)
+        #expect(!failure.canRetry)
+    }
+
+    @Test func 麦克风打不开时带上具体原因() async {
+        let source = ScriptedAudioSource()
+        await source.failNextStart(with: .deviceUnavailable(.deviceNotFound))
+        let (rig, _) = Self.makeRig(source: source)
+        rig.controller.start()
+        await waitUntil(3, "进入失败") { if case .failed = rig.controller.phase { true } else { false } }
+        guard case let .failed(failure) = rig.controller.phase else { return }
+        #expect(failure.kind == .audioStart)
+        #expect(failure.audioReason == .deviceNotFound)
         #expect(!failure.canRetry)
     }
 

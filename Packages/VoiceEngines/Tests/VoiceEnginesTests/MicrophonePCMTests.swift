@@ -150,7 +150,7 @@ struct MicrophonePCMTests {
         let input = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4))
         var recording = try #require(MicrophoneRecordingPCM(format: format, start: 0))
         input.frameLength = 1
-        #expect(throws: AudioSourceError.interrupted("无法确定录音的音频时间")) {
+        #expect(throws: AudioSourceError.interrupted(.processingFailed)) {
             _ = try recording.convert(input, at: nil)
         }
     }
@@ -158,7 +158,7 @@ struct MicrophonePCMTests {
     @Test func 无权限或所选设备不存在时返回安全错误() async {
         let microphone = MicrophoneAudioSource(inputDeviceID: UUID().uuidString)
         if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
-            await #expect(throws: AudioSourceError.deviceUnavailable("找不到所选输入设备")) {
+            await #expect(throws: AudioSourceError.deviceUnavailable(.deviceNotFound)) {
                 _ = try await microphone.start()
             }
         } else {

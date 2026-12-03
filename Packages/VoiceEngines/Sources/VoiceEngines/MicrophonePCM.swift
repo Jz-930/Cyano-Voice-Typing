@@ -92,10 +92,17 @@ struct MicrophoneRecordingPCM {
 
     mutating func stop(at time: UInt64) { end = end ?? time }
 
+    /// 采集重建后输入格式可能变了：换一个转换器，录音窗的起止不变。
+    func rebuilt(for format: AVAudioFormat) -> MicrophoneRecordingPCM? {
+        guard var next = MicrophoneRecordingPCM(format: format, start: start) else { return nil }
+        next.end = end
+        return next
+    }
+
     /// 调用方在转换返回前独占缓冲。裁切改变 frameLength 并移动各声道的原始数据。
     mutating func convert(_ buffer: AVAudioPCMBuffer, at hostTime: UInt64?) throws -> [Float] {
         guard !reachedEnd, buffer.frameLength > 0 else { return [] }
-        guard let hostTime else { throw AudioSourceError.interrupted("无法确定录音的音频时间") }
+        guard let hostTime else { throw AudioSourceError.interrupted(.processingFailed) }
         let count = Int(buffer.frameLength)
         let rate = buffer.format.sampleRate
 
@@ -158,7 +165,7 @@ struct MicrophonePCMConverter {
             return input
         }
         guard status != .error, let samples = output.floatChannelData?[0] else {
-            throw AudioSourceError.interrupted("转换音频格式失败")
+            throw AudioSourceError.interrupted(.processingFailed)
         }
         return Array(UnsafeBufferPointer(start: samples, count: Int(output.frameLength)))
     }

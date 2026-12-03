@@ -50,7 +50,7 @@ public actor ScriptedAudioSource: AudioSource {
             var sent = 0
             while !Task.isCancelled {
                 if let interruptAfter, sent >= interruptAfter {
-                    await self?.finish(throwing: AudioSourceError.interrupted("模拟设备断开"))
+                    await self?.finish(throwing: AudioSourceError.interrupted(.deviceDisconnected))
                     return
                 }
                 var chunk = [Float](repeating: 0, count: chunkSamples)

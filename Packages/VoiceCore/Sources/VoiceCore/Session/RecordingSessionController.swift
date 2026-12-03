@@ -292,9 +292,9 @@ public final class RecordingSessionController {
             stream = try await startup.value
         } catch {
             guard generation == current else { return }
-            let message = (error as? AudioSourceError) == .permissionDenied
-                ? "没有麦克风权限" : "麦克风不可用"
-            fail(.init(kind: .audioStart, message: message, canRetry: false))
+            let reason = (error as? AudioSourceError)?.reason
+            let message = reason == .permissionDenied ? "没有麦克风权限" : "麦克风不可用"
+            fail(.init(kind: .audioStart, message: message, canRetry: false, audioReason: reason))
             return
         }
         guard generation == current else { return }
@@ -308,7 +308,8 @@ public final class RecordingSessionController {
         } catch {
             guard generation == current else { return }
             if phase == .recording || phase == .finishing {
-                fail(.init(kind: .audioInterrupted, message: "录音中断", canRetry: !audio.isEmpty))
+                fail(.init(kind: .audioInterrupted, message: "录音中断", canRetry: !audio.isEmpty,
+                           audioReason: (error as? AudioSourceError)?.reason))
             }
         }
         audioLevel = 0

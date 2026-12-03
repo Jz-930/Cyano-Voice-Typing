@@ -8,6 +8,9 @@ import VoiceCore
 @MainActor
 enum DebugDictation {
     nonisolated static let isIsolated = ProcessInfo.processInfo.arguments.contains("--cyano-isolated-test")
+    /// 隔离进程里改用真实麦克风（设置、文字去向仍然隔离）。只用于排查采集问题，录音只在内存。
+    nonisolated static let usesRealMicrophone = isIsolated
+        && ProcessInfo.processInfo.arguments.contains("--cyano-real-microphone")
     static let preferencesDomain = "com.cyano.voicetyping.test.\(UUID().uuidString)"
     static let log = Logger(subsystem: "com.cyano.voicetyping", category: "debug")
     nonisolated private static let sentence = "今天下午三点在三楼会议室讨论语音输入法的发布计划，请大家准时参加。"

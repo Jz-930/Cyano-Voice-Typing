@@ -86,11 +86,15 @@ public struct HUDFailure: Equatable, Sendable {
     public var canRetry: Bool
     /// 已保留的录音时长（秒）。有值时显示成"已保留 0:09"。
     public var retainedSeconds: Double?
+    /// 具体原因的一句短话（已本地化），如"输入设备已断开"。有值时代替按 `reason` 取的默认标题，图标仍按 `reason`。
+    public var title: String?
 
-    public init(reason: HUDFailureReason, canRetry: Bool = true, retainedSeconds: Double? = nil) {
+    public init(reason: HUDFailureReason, canRetry: Bool = true, retainedSeconds: Double? = nil,
+                title: String? = nil) {
         self.reason = reason
         self.canRetry = canRetry
         self.retainedSeconds = retainedSeconds
+        self.title = title
     }
 }
 

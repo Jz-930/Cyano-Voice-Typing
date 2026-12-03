@@ -57,11 +57,14 @@ public struct SessionFailure: Equatable, Sendable {
     public var kind: Kind
     public var message: String
     public var canRetry: Bool
+    /// 麦克风这一侧失败的具体原因；其他种类的失败为 nil。
+    public var audioReason: AudioFailureReason?
 
-    public init(kind: Kind, message: String, canRetry: Bool) {
+    public init(kind: Kind, message: String, canRetry: Bool, audioReason: AudioFailureReason? = nil) {
         self.kind = kind
         self.message = message
         self.canRetry = canRetry
+        self.audioReason = audioReason
     }
 }
 

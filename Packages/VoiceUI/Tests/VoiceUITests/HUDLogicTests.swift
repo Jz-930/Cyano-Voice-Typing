@@ -102,6 +102,11 @@ struct HUDPresentationTests {
         #expect(HUDCard.detail(for: HUDFailure(reason: .recognitionFailed)) == "录音已保留")
         #expect(HUDCard.detail(for: HUDFailure(reason: .microphoneUnavailable, canRetry: false)) == nil)
         #expect(HUDCard.title(for: .other(title: "磁盘已满")) == "磁盘已满")
+        // 有具体原因时显示具体原因，图标仍按失败的种类。
+        let specific = HUDFailure(reason: .microphoneInterrupted, title: "输入设备已断开")
+        #expect(HUDCard.title(for: specific) == "输入设备已断开")
+        #expect(HUDCard.title(for: HUDFailure(reason: .microphoneInterrupted)) == HUDCard.title(for: .microphoneInterrupted))
+        #expect(HUDPresentation(HUDState(phase: .failed(specific))).glyph == .micOff)
     }
 
     @Test("摆法带进画面")

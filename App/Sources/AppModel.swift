@@ -162,7 +162,8 @@ final class AppModel {
             report: { policy.lastOutcome = $0 }
         )
         #if DEBUG
-            let audio: any AudioSource = DebugDictation.isIsolated ? scriptedInput : microphone
+            let audio: any AudioSource = DebugDictation.isIsolated && !DebugDictation.usesRealMicrophone
+                ? scriptedInput : microphone
             let target: any TextDelivering = DebugDictation.isIsolated ? testTarget : systemDelivery
         #else
             let audio = microphone
@@ -379,7 +380,9 @@ final class AppModel {
                 applyPanelLayout(caretRect: nil)
                 panelModel.previewText = ""
                 panelModel.engineStatus = .ready
-                panelModel.stage = .failed(kind: .microphoneUnavailable, message: "", canRetry: false)
+                panelModel.stage = .failed(kind: .microphoneUnavailable,
+                                           message: Self.audioFailureTitle(.permissionDenied), canRetry: false)
+                sessionLog.notice("没有麦克风权限，未开始录音")
                 hotkeys.setEscapeCapture(true)
             }
         }
@@ -387,7 +390,7 @@ final class AppModel {
 
     private var recordingPermission: PermissionStatus {
         #if DEBUG
-            if DebugDictation.isIsolated { return .granted }
+            if DebugDictation.isIsolated, !DebugDictation.usesRealMicrophone { return .granted }
         #endif
         return Permissions.status(of: .microphone)
     }
@@ -803,7 +806,7 @@ final class AppModel {
             case .recognition: .recognition
             case .delivery: .delivery
             }
-            let title = failure.kind == .delivery ? deliveryFailureTitle : failureTitle(failure.kind)
+            let title = failure.kind == .delivery ? deliveryFailureTitle : failureTitle(failure)
             panelModel.stage = .failed(kind: kind, message: title, canRetry: failure.canRetry)
         }
     }
@@ -842,7 +845,8 @@ final class AppModel {
         case let .failed(failure):
             if case let .blocked(reason) = deliveryPolicy.lastOutcome { deliveryBlockReason = reason }
             deliveryPolicy.lastOutcome = nil
-            sessionLog.notice("会话失败：\(String(describing: failure.kind), privacy: .public)，可重试=\(failure.canRetry)")
+            // 原因是程序自己的固定代号，不含用户内容。
+            sessionLog.notice("会话失败：\(String(describing: failure.kind), privacy: .public)，原因=\(failure.audioReason?.rawValue ?? "无", privacy: .public)，可重试=\(failure.canRetry)")
         }
     }
 
@@ -944,7 +948,9 @@ final class AppModel {
             case "copiedTarget": panelModel.stage = .delivered(.copiedToClipboard(reason: .confirmLocation))
             case "empty": panelModel.stage = .emptyResult
             case "failed": panelModel.stage = .failed(kind: .recognition, message: "", canRetry: true)
-            case "micLost": panelModel.stage = .failed(kind: .microphoneInterrupted, message: "", canRetry: true)
+            case "micLost":
+                panelModel.stage = .failed(kind: .microphoneInterrupted,
+                                           message: Self.audioFailureTitle(.deviceDisconnected), canRetry: true)
             default: panelModel.stage = .idle
             }
         }
@@ -1093,6 +1099,43 @@ final class AppModel {
             DebugDictation.log.notice("隔离合成听写完成：已送达=\(delivered)，耗时=\(elapsed)毫秒")
             if !delivered { controller.cancel() }
             await scriptedInput.discardQueuedSamples()
+            try? await Task.sleep(for: .milliseconds(600))
+        }
+
+        /// 隔离进程里用真实麦克风走一遍"开始、录几秒、结束"。文字写进专用测试窗口，日志只记结果和数字。
+        func runMicrophoneSession(seconds: Double) async {
+            guard DebugDictation.usesRealMicrophone, !scriptedRunActive, !isQuitting, !isResetting else { return }
+            if case .failed = controller.phase { cancelSession() }
+            guard controller.phase == .idle else { return }
+            scriptedRunActive = true
+            scriptedEvent = nil
+            defer {
+                scriptedEvent = nil
+                scriptedRunActive = false
+                testTarget.clear()
+            }
+            testTarget.open()
+            let engineWasReady = controller.engineState == .ready
+            let start = ContinuousClock.now
+            requestRecording()
+            try? await Task.sleep(for: .seconds(seconds))
+            if scriptedEvent == nil, controller.phase == .recording { controller.stop() }
+            let stop = ContinuousClock.now
+            while !isQuitting, scriptedEvent == nil, startTask != nil || controller.phase != .idle,
+                  ContinuousClock.now - stop < .seconds(60) {
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+            let result = switch scriptedEvent {
+            case .delivered: "已送达"
+            case .emptyResult: "没有识别到文字"
+            case .cancelled: "已取消"
+            case let .failed(failure): "失败(\(failure.kind))"
+            case nil: "没有结果"
+            }
+            let recorded = String(format: "%.1f", controller.recordedDuration)
+            let elapsed = Int((ContinuousClock.now - start) / .milliseconds(1))
+            DebugDictation.log.notice("隔离真实麦克风听写完成：结果=\(result, privacy: .public)，录音=\(recorded, privacy: .public)秒，开始时模型已就绪=\(engineWasReady)，耗时=\(elapsed)毫秒")
+            if controller.phase != .idle { cancelSession() }
             try? await Task.sleep(for: .milliseconds(600))
         }
     #endif

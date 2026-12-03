@@ -110,7 +110,7 @@ public struct HUDView: View {
         case .clipboard: return Strings.HUD.copied + presentation.copyReason.hint
         case .alert, .micOff:
             if presentation.card == .emptyResult { return Strings.HUD.emptyResult }
-            if case let .failure(failure) = presentation.card { return HUDCard.title(for: failure.reason) }
+            if case let .failure(failure) = presentation.card { return HUDCard.title(for: failure) }
             return ""
         }
     }

@@ -12,13 +12,22 @@ public struct EngineOption: Identifiable, Equatable, Sendable {
     /// 体积的写法，如"2.3 GB"；不知道时为 nil（轻量模型的体积等核心线实测）。
     public var sizeLabel: String?
     public var state: EngineState
+    /// 模型现在占用的内存（字节）。由 App 量好传进来；没加载或不知道时为 nil。
+    public var memoryBytes: Int64?
 
-    public init(id: String, title: String, detail: String, sizeLabel: String? = nil, state: EngineState) {
+    public init(id: String, title: String, detail: String, sizeLabel: String? = nil, state: EngineState, memoryBytes: Int64? = nil) {
         self.id = id
         self.title = title
         self.detail = detail
         self.sizeLabel = sizeLabel
         self.state = state
+        self.memoryBytes = memoryBytes
+    }
+
+    /// "占用内存 2.1 GB"。只有已加载且知道数值时才有。
+    public var memoryLabel: String? {
+        guard state == .ready, let memoryBytes, memoryBytes > 0 else { return nil }
+        return Strings.Settings.memoryUsage(ByteText.string(memoryBytes))
     }
 }
 
@@ -27,8 +36,10 @@ public enum EngineState: Equatable, Sendable {
     case notDownloaded
     /// 下载中，0…1。
     case downloading(fraction: Double)
-    /// 已下载，没加载进内存。
+    /// 已下载，还没加载过。
     case downloaded
+    /// 加载过，闲置后已从内存释放；下次按快捷键会自动重新加载。
+    case released
     /// 加载中；拿不到进度传 nil。
     case loading(progress: Double?)
     /// 已加载，可以识别。
@@ -39,7 +50,7 @@ public enum EngineState: Equatable, Sendable {
     /// 能不能被选为当前引擎（本机已有模型文件）。
     public var isAvailable: Bool {
         switch self {
-        case .downloaded, .loading, .ready: true
+        case .downloaded, .released, .loading, .ready: true
         case .notDownloaded, .downloading, .failed: false
         }
     }

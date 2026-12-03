@@ -75,7 +75,7 @@ struct MenuDemo: View {
 struct SettingsDemo: View {
     var initialPage: String?
     @State private var values = SettingsSamples.values
-    @State private var status = SettingsSamples.status
+    @State private var status = DemoOptions.current.modelReleased ? SettingsSamples.released : SettingsSamples.status
     @State private var levelOn = false
 
     var body: some View {

@@ -41,6 +41,39 @@ public enum HUDPositionPreference: String, CaseIterable, Identifiable, Codable, 
     }
 }
 
+/// 模型闲置多久后从内存释放。用的时候加载、不用的时候释放；释放后下次按快捷键自动重新加载。
+public enum ModelIdleRelease: String, CaseIterable, Identifiable, Codable, Sendable {
+    case seconds30, minute1, minutes5, minutes15, hour1, never
+
+    public var id: String { rawValue }
+
+    /// 默认 5 分钟。
+    public static let `default` = ModelIdleRelease.minutes5
+
+    /// 闲置多少秒后释放；"从不"为 nil。
+    public var seconds: Double? {
+        switch self {
+        case .seconds30: 30
+        case .minute1: 60
+        case .minutes5: 300
+        case .minutes15: 900
+        case .hour1: 3600
+        case .never: nil
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .seconds30: Strings.Settings.idle30Seconds
+        case .minute1: Strings.Settings.idle1Minute
+        case .minutes5: Strings.Settings.idle5Minutes
+        case .minutes15: Strings.Settings.idle15Minutes
+        case .hour1: Strings.Settings.idle1Hour
+        case .never: Strings.Settings.idleNever
+        }
+    }
+}
+
 /// 标点处理方式。
 public enum PunctuationStyle: String, CaseIterable, Identifiable, Codable, Sendable {
     case keep, fullWidth, halfWidth
@@ -96,6 +129,8 @@ public struct SettingsValues: Equatable, Sendable {
     public var preloadModel: Bool
     // 识别与输入
     public var selectedEngineID: String
+    /// 模型闲置多久后释放内存。
+    public var modelIdleRelease: ModelIdleRelease
     public var hotkeys: HotkeySettings
     /// nil 表示跟随系统默认输入设备。
     public var microphoneID: String?
@@ -107,6 +142,7 @@ public struct SettingsValues: Equatable, Sendable {
                 launchAtLogin: Bool = false,
                 preloadModel: Bool = true,
                 selectedEngineID: String = "",
+                modelIdleRelease: ModelIdleRelease = .default,
                 hotkeys: HotkeySettings = .default,
                 microphoneID: String? = nil,
                 text: TextProcessingSettings = TextProcessingSettings())
@@ -116,6 +152,7 @@ public struct SettingsValues: Equatable, Sendable {
         self.launchAtLogin = launchAtLogin
         self.preloadModel = preloadModel
         self.selectedEngineID = selectedEngineID
+        self.modelIdleRelease = modelIdleRelease
         self.hotkeys = hotkeys
         self.microphoneID = microphoneID
         self.text = text
@@ -224,7 +261,7 @@ public enum SettingsSamples {
 
     public static let status = SettingsStatus(
         engines: [
-            EngineOption(id: "qwen-1.7b-8bit", title: "标准 · 千问 1.7B（8-bit）", detail: "准确度最高，约 2.3 GB", sizeLabel: "2.3 GB", state: .ready),
+            EngineOption(id: "qwen-1.7b-8bit", title: "标准 · 千问 1.7B（8-bit）", detail: "准确度最高，约 2.3 GB", sizeLabel: "2.3 GB", state: .ready, memoryBytes: 2_100_000_000),
             EngineOption(id: "qwen-0.6b-8bit", title: "轻量 · 千问 0.6B（8-bit）", detail: "更快、更省内存，准确度略低", sizeLabel: nil, state: .notDownloaded),
         ],
         microphones: MenuBarSamples.microphones,
@@ -237,4 +274,12 @@ public enum SettingsSamples {
         ],
         appVersion: "0.1.0"
     )
+
+    /// 同上，但当前模型闲置后已从内存释放。
+    public static let released: SettingsStatus = {
+        var s = status
+        s.engines[0].state = .released
+        s.engines[0].memoryBytes = nil
+        return s
+    }()
 }

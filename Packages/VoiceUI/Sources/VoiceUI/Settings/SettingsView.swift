@@ -139,6 +139,12 @@ private struct RecognitionPage: View {
                         values.selectedEngineID = engine.id
                     }
                 }
+                // 用的时候加载、不用的时候释放：闲置多久后把模型从内存里放掉。
+                Picker(selection: $values.modelIdleRelease) {
+                    ForEach(ModelIdleRelease.allCases) { Text($0.title).tag($0) }
+                } label: {
+                    TitledNote(title: Strings.Settings.idleRelease, note: Strings.Settings.idleReleaseNote)
+                }
             }
             hotkeySection
             Section {
@@ -264,7 +270,17 @@ private struct EngineRow: View {
     private var trailing: some View {
         switch engine.state {
         case .ready:
-            CheckTag(text: Strings.Settings.modelReady)
+            VStack(alignment: .trailing, spacing: 2) {
+                CheckTag(text: Strings.Settings.modelLoaded)
+                if let memory = engine.memoryLabel {
+                    Text(memory).font(Typography.caption).monospacedDigit().foregroundStyle(Palette.ink2).fixedSize()
+                }
+            }
+        case .released:
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(Strings.Settings.modelReleased).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                Text(Strings.Settings.modelReleasedNote).font(Typography.caption).foregroundStyle(Palette.ink3).fixedSize()
+            }
         case .downloaded:
             Text(Strings.Settings.modelDownloaded).font(.system(size: 12)).foregroundStyle(Palette.ink2)
         case let .loading(progress):
@@ -439,6 +455,11 @@ private struct AboutPage: View {
 #Preview("设置 · 识别与输入") {
     @Previewable @State var values = SettingsSamples.values
     SettingsView(values: $values, status: SettingsSamples.status, actions: SettingsActions())
+}
+
+#Preview("设置 · 模型已释放") {
+    @Previewable @State var values = SettingsSamples.values
+    SettingsView(values: $values, status: SettingsSamples.released, actions: SettingsActions())
 }
 
 #Preview("设置 · 通用") {

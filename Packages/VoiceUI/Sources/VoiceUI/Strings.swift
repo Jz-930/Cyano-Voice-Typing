@@ -116,7 +116,7 @@ enum Strings {
         static var startup: String { String(localized: "启动", bundle: .module) }
         static var launchAtLogin: String { String(localized: "登录时打开", bundle: .module) }
         static var preloadModel: String { String(localized: "启动后预先加载模型", bundle: .module) }
-        static var preloadModelNote: String { String(localized: "第一次按快捷键就能直接识别，会一直占用内存", bundle: .module) }
+        static var preloadModelNote: String { String(localized: "第一次按快捷键就能直接识别；闲置后仍按设定的时间释放内存", bundle: .module) }
 
         // 识别与输入
         static var engine: String { String(localized: "识别引擎", bundle: .module) }
@@ -137,6 +137,20 @@ enum Strings {
 
         // 模型状态
         static var modelReady: String { String(localized: "已就绪", bundle: .module) }
+        static var modelLoaded: String { String(localized: "已加载", bundle: .module) }
+        static var modelReleased: String { String(localized: "已释放", bundle: .module) }
+        static func memoryUsage(_ size: String) -> String { String(localized: "占用内存 \(size)", bundle: .module) }
+        static var modelReleasedNote: String { String(localized: "不占内存，用时自动加载", bundle: .module) }
+
+        // 闲置后释放内存
+        static var idleRelease: String { String(localized: "闲置后释放内存", bundle: .module) }
+        static var idleReleaseNote: String { String(localized: "释放后下次按快捷键会自动重新加载，约半秒，期间说的话不会丢。", bundle: .module) }
+        static var idle30Seconds: String { String(localized: "30 秒", bundle: .module) }
+        static var idle1Minute: String { String(localized: "1 分钟", bundle: .module) }
+        static var idle5Minutes: String { String(localized: "5 分钟", bundle: .module) }
+        static var idle15Minutes: String { String(localized: "15 分钟", bundle: .module) }
+        static var idle1Hour: String { String(localized: "1 小时", bundle: .module) }
+        static var idleNever: String { String(localized: "从不", bundle: .module) }
         static var modelDownloaded: String { String(localized: "已下载", bundle: .module) }
         static var modelLoading: String { String(localized: "加载中", bundle: .module) }
         static var download: String { String(localized: "下载", bundle: .module) }

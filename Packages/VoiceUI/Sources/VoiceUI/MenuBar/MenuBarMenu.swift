@@ -69,7 +69,7 @@ public struct MenuBarMenu: View {
             "\(Strings.Menu.downloading) \(HUDText.percent(fraction) ?? 0)%"
         case .loading: Strings.Settings.modelLoading
         case let .failed(message): message
-        case .downloaded, .ready: engine.sizeLabel
+        case .downloaded, .released, .ready: engine.sizeLabel
         }
     }
 }

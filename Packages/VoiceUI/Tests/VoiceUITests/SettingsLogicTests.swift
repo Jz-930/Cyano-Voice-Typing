@@ -200,6 +200,31 @@ struct SettingsLogicTests {
         #expect(!EngineState.failed(message: "x").isAvailable)
     }
 
+    @Test("闲置后释放内存：六个选项，默认 5 分钟")
+    func idleRelease() {
+        #expect(ModelIdleRelease.allCases.map(\.title) == ["30 秒", "1 分钟", "5 分钟", "15 分钟", "1 小时", "从不"])
+        #expect(ModelIdleRelease.allCases.map(\.seconds) == [30, 60, 300, 900, 3600, nil])
+        #expect(ModelIdleRelease.default == .minutes5)
+        #expect(SettingsValues().modelIdleRelease == .minutes5)
+    }
+
+    @Test("已释放的模型仍可选；占用内存只在已加载且有数值时显示")
+    func releasedAndMemory() {
+        #expect(EngineState.released.isAvailable)
+        let loaded = SettingsSamples.status.engines[0]
+        #expect(loaded.state == .ready)
+        #expect(loaded.memoryLabel == "占用内存 2.1 GB")
+        let released = SettingsSamples.released.engines[0]
+        #expect(released.state == .released)
+        #expect(released.memoryLabel == nil)
+        var unknown = loaded
+        unknown.memoryBytes = nil
+        #expect(unknown.memoryLabel == nil)
+        var stale = loaded // 状态已不是"已加载"时，即使数值没清也不显示
+        stale.state = .released
+        #expect(stale.memoryLabel == nil)
+    }
+
     @Test("浮窗位置偏好 → 实际摆法（D17）")
     func hudPosition() {
         #expect(HUDPositionPreference.followCaret.placement(caretAvailable: true) == .caretBelow)

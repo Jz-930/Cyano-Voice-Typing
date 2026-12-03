@@ -22,11 +22,11 @@ public struct SessionSettings: Codable, Equatable, Sendable {
     public var minimumPreviewAudio: Double
     /// 按下结束后继续采集的尾音（秒），计入最终识别。
     public var tailDuration: Double
-    /// 引擎闲置多久后释放内存（秒）；nil 表示不释放。
+    /// 引擎闲置多久后释放内存（秒）；nil 表示不释放。默认 30 秒（D22）。
     public var idleUnloadAfter: Double?
 
     public init(previewEnabled: Bool = true, previewInterval: Double = 0.7, minimumPreviewAudio: Double = 0.6,
-                tailDuration: Double = 1.0, idleUnloadAfter: Double? = 600) {
+                tailDuration: Double = 1.0, idleUnloadAfter: Double? = 30) {
         self.previewEnabled = previewEnabled
         self.previewInterval = previewInterval
         self.minimumPreviewAudio = minimumPreviewAudio

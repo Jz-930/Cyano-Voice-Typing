@@ -38,6 +38,11 @@ struct VoiceSettingsTests {
         #expect(settings.session == .default)
     }
 
+    @Test func 闲置释放默认三十秒() {
+        #expect(SessionSettings.default.idleUnloadAfter == 30)
+        #expect(VoiceSettings.default.session.idleUnloadAfter == 30)
+    }
+
     @Test func UserDefaults读写() throws {
         let suite = "voicecore-tests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

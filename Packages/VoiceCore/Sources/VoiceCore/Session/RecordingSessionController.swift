@@ -71,7 +71,7 @@ public final class RecordingSessionController {
     @ObservationIgnored private var previewActivity: PreviewActivity?
     @ObservationIgnored private var previewTask: Task<Void, Never>?
     @ObservationIgnored private var scheduledPreview: ContinuousClock.Instant?
-    @ObservationIgnored private var lastPreviewStart: ContinuousClock.Instant?
+    @ObservationIgnored private var lastPacedPreviewStart: ContinuousClock.Instant?
     @ObservationIgnored private var previewFailures = 0
     @ObservationIgnored private var finishTask: Task<Void, Never>?
     @ObservationIgnored private var engineTask: Task<Void, Never>?
@@ -345,11 +345,7 @@ public final class RecordingSessionController {
         guard previewTask == nil || scheduledPreview != nil else { return }
 
         let now = ContinuousClock.now
-        let interval = pending == .speech
-            ? (continuousPreviewInterval ?? settings.session.previewInterval)
-            : settings.session.previewInterval
-        let delay = interval.isFinite && interval > 0 ? interval : SessionSettings.default.previewInterval
-        let earliest = lastPreviewStart.map { $0 + .seconds(delay) } ?? now
+        let earliest = lastPacedPreviewStart.map { $0 + previewCadence(for: pending) } ?? now
         let deadline = pending == .resumed ? now : max(now, earliest)
         if let scheduledPreview, scheduledPreview <= deadline { return }
 
@@ -364,6 +360,14 @@ public final class RecordingSessionController {
         }
     }
 
+    private func previewCadence(for request: PreviewActivity.Request) -> Duration {
+        let interval = request == .closing
+            ? settings.session.previewInterval
+            : (continuousPreviewInterval ?? settings.session.previewInterval)
+        let delay = interval.isFinite && interval > 0 ? interval : SessionSettings.default.previewInterval
+        return .seconds(delay)
+    }
+
     private func runPreview(generation current: Int) async {
         defer {
             if !Task.isCancelled, generation == current, phase == .recording {
@@ -371,9 +375,13 @@ public final class RecordingSessionController {
                 schedulePreview()
             }
         }
-        guard let context = previewContext, previewActivity?.pending != nil,
-              engineTransition == nil, engineState == .ready, recordedDuration >= settings.session.minimumPreviewAudio else { return }
-        lastPreviewStart = .now
+        guard let context = previewContext, let pending = previewActivity?.pending,
+              engineTransition == nil, engineState == .ready,
+              recordedDuration >= settings.session.minimumPreviewAudio else { return }
+        let now = ContinuousClock.now
+        let pacedDeadline = lastPacedPreviewStart.map { $0 + previewCadence(for: .speech) } ?? now
+        // 提前识别复声时沿用已排好的普通节拍，避免提前一次却拖后下一次。
+        if pending != .resumed || now >= pacedDeadline { lastPacedPreviewStart = now }
         previewActivity?.consumeRequest(through: audio.count)
         let request = TranscriptionRequest(samples: audio, language: settings.language,
                                            vocabulary: settings.vocabulary, purpose: .preview, previewContext: context)
@@ -566,7 +574,7 @@ public final class RecordingSessionController {
         previewTask?.cancel()
         previewTask = nil
         scheduledPreview = nil
-        lastPreviewStart = nil
+        lastPacedPreviewStart = nil
         previewFailures = 0
         previewActivity = nil
         discardPreview()

@@ -21,16 +21,16 @@ if ! xcodebuild -project "$PROBE/SystemCapabilityProbe.xcodeproj" -scheme System
 fi
 
 APP="$DERIVED/Build/Products/Debug/SystemCapabilityProbe.app"
-: > "$LOG"
+PROBE_OUTPUT="$(mktemp -d "$ROOT/build/system-capability-probe.XXXXXX")"
+trap 'rm -f "$PROBE_OUTPUT/stdout" "$PROBE_OUTPUT/stderr"; rmdir "$PROBE_OUTPUT"' EXIT
 if (( $# == 1 )); then
-  open -n -W --stdout "$LOG" --stderr "$LOG" "$APP" --args --window
+  open -n -W --stdout "$PROBE_OUTPUT/stdout" --stderr "$PROBE_OUTPUT/stderr" "$APP" --args --window
+elif open -n -g -W --stdout "$PROBE_OUTPUT/stdout" --stderr "$PROBE_OUTPUT/stderr" "$APP" && [[ -s "$PROBE_OUTPUT/stdout" ]]; then
+  print '运行身份：LaunchServices'
 else
-  if open -n -g -W --stdout "$LOG" --stderr "$LOG" "$APP" && [[ -s "$LOG" ]]; then
-    print '运行身份：LaunchServices'
-  else
-    # 锁屏时可能无法由 LaunchServices 启动。直接执行仅能反映探针启动进程的权限。
-    print '运行身份：直接执行（LaunchServices 未返回回执）'
-    "$APP/Contents/MacOS/SystemCapabilityProbe" > "$LOG" 2>&1
-  fi
+  # 锁屏时可能无法由 LaunchServices 启动。直接执行仅能反映探针启动进程的权限。
+  print '运行身份：直接执行（LaunchServices 未返回回执）'
+  "$APP/Contents/MacOS/SystemCapabilityProbe" > "$PROBE_OUTPUT/stdout" 2> "$PROBE_OUTPUT/stderr"
 fi
+cat "$PROBE_OUTPUT/stdout" "$PROBE_OUTPUT/stderr" > "$LOG"
 cat "$LOG"

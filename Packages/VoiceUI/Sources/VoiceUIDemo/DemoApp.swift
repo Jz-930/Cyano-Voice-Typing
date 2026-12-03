@@ -9,12 +9,40 @@ import VoiceUI
 @main
 struct VoiceUIDemoApp: App {
     @NSApplicationDelegateAdaptor(DemoDelegate.self) private var delegate
+    @State private var demo = DemoModel.shared
 
     var body: some Scene {
         WindowGroup("VoiceUI 演示") {
             DemoRoot()
         }
         .windowResizability(.contentSize)
+        .commands {
+            CommandMenu("演示") {
+                Picker("页面", selection: $demo.tab) {
+                    ForEach(Array(DemoModel.tabs.enumerated()), id: \.offset) { index, tab in
+                        Text(tab.1).tag(tab.0).keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                    }
+                }
+                .pickerStyle(.inline)
+                Picker("外观", selection: $demo.appearance) {
+                    Text("跟随系统").tag("system")
+                    Text("浅色").tag("light")
+                    Text("深色").tag("dark")
+                }
+                .pickerStyle(.inline)
+                Toggle("减弱动态效果", isOn: $demo.reduceMotion)
+                Toggle("降低透明度", isOn: $demo.reduceTransparency)
+            }
+        }
+
+        // 菜单栏里真的放一个图标，点开就是 `MenuBarMenu`。
+        MenuBarExtra {
+            MenuBarMenu(state: MenuBarSamples.state(DemoModel.activities[demo.menuActivity].1),
+                        actions: MenuBarActions(quit: { NSApp.terminate(nil) }))
+        } label: {
+            MenuBarLabel(style: MenuBarSamples.state(DemoModel.activities[demo.menuActivity].1).iconStyle)
+        }
+        .menuBarExtraStyle(.menu)
     }
 }
 
@@ -24,109 +52,88 @@ final class DemoDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
     }
 
-    func applicationDidFinishLaunching(_: Notification) {
-        NSApp.activate()
-    }
-
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { true }
 }
 
 struct DemoRoot: View {
     private let options = DemoOptions.current
-
-    @State private var tab: String
+    @Bindable private var demo = DemoModel.shared
     @State private var player = HUDDemoPlayer()
-    @State private var placement: HUDPlacement
-    @State private var busyWall: Bool
-    @State private var appearance: String
-    @State private var reduceMotion: Bool
-    @State private var reduceTransparency: Bool
-
-    init() {
-        let o = DemoOptions.current
-        _tab = State(initialValue: o.tab)
-        _placement = State(initialValue: o.placement)
-        _busyWall = State(initialValue: o.busyWall)
-        _appearance = State(initialValue: o.appearance ?? "system")
-        _reduceMotion = State(initialValue: o.reduceMotion)
-        _reduceTransparency = State(initialValue: o.reduceTransparency)
-    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            toolbar
-            Group {
-                switch tab {
-                case "menu": MenuDemo()
-                case "settings": SettingsDemo(initialPage: options.page)
-                case "onboarding": OnboardingDemo()
-                default: HUDStage(player: player, placement: $placement, busyWall: $busyWall)
+        Group {
+            if demo.tab == "settings" {
+                // 设置窗口占满整个窗口，和正式使用时一样；换页用菜单栏"演示"菜单或 ⌘1–⌘4。
+                SettingsDemo(initialPage: options.page)
+            } else {
+                VStack(alignment: .leading, spacing: 14) {
+                    toolbar
+                    switch demo.tab {
+                    case "menu": MenuDemo()
+                    case "onboarding": OnboardingDemo()
+                    default: HUDStage(player: player, placement: $demo.placement, busyWall: $demo.busyWall)
+                    }
                 }
+                .padding(18)
+                .frame(width: DemoMetrics.stageSize.width + 36, alignment: .topLeading)
+                .background(Palette.page)
             }
         }
-        .padding(18)
-        .frame(width: DemoMetrics.stageSize.width + 36, alignment: .topLeading)
-        .background(Palette.page)
-        .environment(\.voiceUIReduceMotionOverride, reduceMotion ? true : nil)
-        .environment(\.voiceUIReduceTransparencyOverride, reduceTransparency ? true : nil)
-        .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
+        .environment(\.voiceUIReduceMotionOverride, demo.reduceMotion ? true : nil)
+        .environment(\.voiceUIReduceTransparencyOverride, demo.reduceTransparency ? true : nil)
+        .preferredColorScheme(demo.colorScheme)
         .task { await start() }
     }
 
     private var toolbar: some View {
         HStack(spacing: 12) {
-            Picker("", selection: $tab) {
-                Text("浮窗").tag("hud")
-                Text("菜单栏").tag("menu")
-                Text("设置窗口").tag("settings")
-                Text("首次引导").tag("onboarding")
+            Picker("", selection: $demo.tab) {
+                ForEach(DemoModel.tabs, id: \.0) { Text($0.1).tag($0.0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(width: 320)
             Spacer()
-            Picker("外观", selection: $appearance) {
+            Picker("外观", selection: $demo.appearance) {
                 Text("跟随系统").tag("system")
                 Text("浅色").tag("light")
                 Text("深色").tag("dark")
             }
             .frame(width: 150)
-            if tab == "hud" {
-                Picker("摆法", selection: $placement) {
+            if demo.tab == "hud" {
+                Picker("摆法", selection: $demo.placement) {
                     Text("光标下方").tag(HUDPlacement.caretBelow)
                     Text("光标上方").tag(HUDPlacement.caretAbove)
                     Text("程序坞上方").tag(HUDPlacement.aboveDock)
                     Text("菜单栏下方").tag(HUDPlacement.belowMenuBar)
                 }
                 .frame(width: 150)
-                Toggle("花哨壁纸", isOn: $busyWall)
+                Toggle("花哨壁纸", isOn: $demo.busyWall)
             }
-            Toggle("减弱动态效果", isOn: $reduceMotion)
-            Toggle("降低透明度", isOn: $reduceTransparency)
+            Toggle("减弱动态效果", isOn: $demo.reduceMotion)
+            Toggle("降低透明度", isOn: $demo.reduceTransparency)
         }
         .font(.system(size: 12))
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// 按启动参数开播，并把窗口编号写出去供截图脚本用。
     private func start() async {
         player.speed = options.speed
-        player.model.update { $0.placement = placement }
+        player.model.update { $0.placement = demo.placement }
         try? await Task.sleep(for: .milliseconds(400))
-        if let path = options.windowIDFile, let window = NSApp.windows.first(where: { $0.isVisible }) {
+        // 取面积最大的可见窗口（分栏视图等会另外带出小的辅助窗口）。
+        let windows = NSApp.windows.filter(\.isVisible).sorted { $0.frame.width * $0.frame.height > $1.frame.width * $1.frame.height }
+        if let path = options.windowIDFile, let window = windows.first {
             try? String(window.windowNumber).write(toFile: path, atomically: true, encoding: .utf8)
         }
         guard options.tab == "hud" else { return }
         if let index = options.stateIndex {
-            let samples = HUDSamples.gallery(placement: placement)
+            let samples = HUDSamples.gallery(placement: demo.placement)
             if samples.indices.contains(index) { player.show(samples[index].state, note: samples[index].name) }
         } else if let name = options.timeline {
-            let steps = HUDDemoTimeline(rawValue: name)?.steps(placement: placement) ?? HUDDemoTimeline.everything(placement: placement)
+            let steps = HUDDemoTimeline(rawValue: name)?.steps(placement: demo.placement) ?? HUDDemoTimeline.everything(placement: demo.placement)
             player.play(steps, loop: false)
         }
     }
 }
-
-// 其余三页在各自的文件里；这里先放占位，后面换成真正的界面。
-struct MenuDemo: View { var body: some View { Text("菜单栏").frame(width: 400, height: 200) } }
-struct SettingsDemo: View { var initialPage: String?; var body: some View { Text("设置").frame(width: 400, height: 200) } }
-struct OnboardingDemo: View { var body: some View { Text("引导").frame(width: 400, height: 200) } }

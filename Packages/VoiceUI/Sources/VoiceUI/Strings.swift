@@ -72,14 +72,18 @@ enum Strings {
         static var twice: String { String(localized: "两次", bundle: .module) }
         static var thrice: String { String(localized: "三次", bundle: .module) }
         static func seconds(_ value: String) -> String { String(localized: "\(value) 秒", bundle: .module) }
+        static func times(_ count: String) -> String { String(localized: "\(count) 次", bundle: .module) }
+        static func instructionMultiTap(times: String, key: String) -> String { String(localized: "连按\(times)\(key)", bundle: .module) }
+        static func instructionCombo(_ combo: String) -> String { String(localized: "按 \(combo)", bundle: .module) }
+        static func instructionHold(key: String) -> String { String(localized: "按住\(key)", bundle: .module) }
 
         static func hintMultiTap(interval: String, times: String, key: String, symbol: String) -> String {
-            String(localized: "\(interval) 秒内连按\(times)\(key)开始说话，再连按\(times)结束；输入完成前按 Esc 取消。单按 \(symbol) 和 \(symbol) 组合键照常给其他应用。", bundle: .module)
+            String(localized: "\(interval) 秒内连按\(times)\(key) 开始说话，再连按\(times)结束；输入完成前按 Esc 取消。单按 \(symbol) 和 \(symbol) 组合键照常给其他应用。", bundle: .module)
         }
 
         static var hintCombo: String { String(localized: "按一下开始说话，再按一下结束；输入完成前按 Esc 取消。组合键不需要额外权限。", bundle: .module) }
         static func hintHold(key: String, duration: String) -> String {
-            String(localized: "按住\(key)超过 \(duration) 秒开始说话，松开即结束；短按不触发，原按键照常可用。", bundle: .module)
+            String(localized: "按住\(key) 超过 \(duration) 秒开始说话，松开即结束；短按不触发，原按键照常可用。", bundle: .module)
         }
 
         static var needsInputMonitoring: String { String(localized: "连按和长按需要“输入监控”权限；没有授权时只有组合键生效。", bundle: .module) }

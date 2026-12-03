@@ -7,16 +7,49 @@
 
     python3 Design/samples/_build/build.py
 """
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+
+# ---------------------------------------------------------------- 本项目标志规范（只读）
+# 标志规范在主检出目录的 Design/logo/（C 形托架），以它为准，只读。
+# 查找顺序：环境变量 CYANO_LOGO_DIR → 本检出的 Design/logo → 向上找含 Design/logo 的目录（worktree 在主检出之下）。
+def _logo_dir():
+    import os
+    env = os.environ.get('CYANO_LOGO_DIR')
+    if env and Path(env).is_dir():
+        return Path(env)
+    for base in [ROOT.parent, *ROOT.parents]:
+        cand = base / 'logo' if base.name == 'Design' else base / 'Design' / 'logo'
+        if (cand / '03-menubar' / 'menubar-template.svg').is_file():
+            return cand
+    raise SystemExit('找不到标志规范目录 Design/logo/，请设置 CYANO_LOGO_DIR')
+
+
+LOGO = _logo_dir()
+_mb = (LOGO / '03-menubar' / 'menubar-template.svg').read_text()
+# 模板图标：去掉标题，填色改为 currentColor，跟菜单栏明暗走
+_mb = re.sub(r'<title[^>]*>.*?</title>', '', _mb)
+_mb = re.sub(r' role="img"| aria-labelledby="title"', '', _mb).replace('#000000', 'currentColor')
+MB_ICON = re.sub(r'width="18" height="18"', 'width="16" height="16"', _mb)
+
+
+def _data_uri(path):
+    import base64
+    return 'data:image/svg+xml;base64,' + base64.b64encode(path.read_bytes()).decode()
+
+
+APPICON_LIGHT = _data_uri(LOGO / '02-app-icon' / 'AppIcon-light.svg')
+APPICON_DARK = _data_uri(LOGO / '02-app-icon' / 'AppIcon-dark.svg')
+
 # ---------------------------------------------------------------- 共用样式
 COMMON_CSS = r"""
 :root { --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif; --mono: ui-monospace, "SF Mono", Menlo, monospace; }
-/* 色板：取自 Cyano-Text-work-Dev/Design/Logo/README.md，见页尾"规格" */
+/* 色板：取自本项目 Design/logo/README.md 第 2 节，见页尾"规格" */
 :root[data-theme="light"] {
-  --accent: #22676D; --accent-soft: rgba(34,103,109,.12);
+  --accent: #2D5350; --accent-soft: rgba(45,83,80,.12);
   --ink: #303638; --ink2: #687277; --ink3: #9AA2A6;
   --page: #F3F4F4; --card: #FFFFFF; --sep: rgba(48,54,56,.10); --ctl: rgba(48,54,56,.06); --ctl2: rgba(48,54,56,.12);
   --glass: rgba(255,255,255,.60); --glass-hi: rgba(255,255,255,.95); --glass-edge: rgba(0,0,0,.10);
@@ -204,8 +237,10 @@ section > h2 { font-size: 18px; margin: 0 0 4px; }
 /* 首次引导 */
 .onboard { width: 560px; padding: 18px 22px 22px; }
 .ob-head { text-align: center; padding: 18px 20px 18px; }
-.appicon { width: 64px; height: 64px; border-radius: 15px; margin: 0 auto 14px; display: grid; place-items: center; background: linear-gradient(160deg, #FFFFFF, #E6EAEA); box-shadow: 0 6px 16px rgba(0,0,0,.12), inset 0 0 0 .5px rgba(0,0,0,.08); }
-:root[data-theme="dark"] .appicon { background: linear-gradient(160deg, #2C3234, #191D1E); }
+.appicon { width: 64px; height: 64px; border-radius: 15px; margin: 0 auto 14px; overflow: hidden; box-shadow: 0 6px 16px rgba(0,0,0,.12), inset 0 0 0 .5px rgba(0,0,0,.08); }
+.appicon img { width: 100%; height: 100%; display: block; }
+.appicon .dk, :root[data-theme="dark"] .appicon .lt { display: none; }
+:root[data-theme="dark"] .appicon .dk { display: block; }
 .ob-head h2 { font-size: 20px; margin: 0 0 6px; }
 .ob-head p { margin: 0; color: var(--ink2); }
 .steps .row { min-height: 60px; }
@@ -379,7 +414,7 @@ def menu_section(d):
     return f"""
   <section data-part="menu">
     <h2>菜单栏图标与菜单</h2>
-    <p class="sec-note">{d['menu_note']}三套共用同一个系统菜单（NSMenu），选项平铺在一级，不进二级菜单；只有图标随方向变化。</p>
+    <p class="sec-note">{d['menu_note']}三套共用同一个系统菜单（NSMenu）和同一个图标，选项平铺在一级，不进二级菜单。</p>
     <div class="mb-stage">
       <div class="menubar">
         <div class="left"><b>访达</b><span>文件</span><span>编辑</span><span>显示</span></div>
@@ -485,7 +520,7 @@ def onboarding_section():
       <div class="window onboard">
         <div class="lights"><i></i><i></i><i></i></div>
         <div class="ob-head">
-          <div class="appicon"><div class="bars quiet"><i></i><i></i><i></i><i></i></div></div>
+          <div class="appicon"><img class="lt" src="{APPICON_LIGHT}" alt=""><img class="dk" src="{APPICON_DARK}" alt=""></div>
           <h2>欢迎使用 Cyano 语音输入</h2>
           <p>识别全部在这台 Mac 上完成，声音不会离开设备。</p>
         </div>
@@ -504,12 +539,12 @@ def onboarding_section():
 
 
 COLORS = [
-    ('主色（只做点睛）', '#22676D', '#87B5AF', 'Cyano-Text-work-Dev/Design/Logo/README.md：Cyano 深青绿 / 浅墨绿'),
+    ('主色（只做点睛）', '#2D5350', '#87B5AF', '本项目 Design/logo/README.md 第 2 节：墨绿 / 浅墨绿'),
     ('正文', '#303638', '#E8ECEC', '同上：标题灰 / 暗色文字'),
     ('次要文字', '#687277', '#A3ABAE', '标签灰；深色版由辅助灰 #788084 提亮（自定，保证深色玻璃上可读）'),
     ('弱化', '#9AA2A6', '#788084', '浅色自定 / 辅助灰'),
     ('底色', '#F3F4F4', '#1E2324', '浅灰底 / 暗底'),
-    ('参考，未采用', '#3C99A0', '—', '主目录 reference/nextalk/win/assets/branding/cyano-logo.svg，旧语音图标主色，偏亮'),
+    ('图标麦克风头', '#687277', '#788084', '同上：标签灰 / 辅助灰（只用于图标）'),
 ]
 TYPE = [
     ('预览文字', '17 pt / 行高 23，常规', '要大、要清楚'),
@@ -595,12 +630,12 @@ A = dict(
     pos='像系统自带的听写：屏幕底部一颗玻璃胶囊，没字时只有指甲盖大。',
     why='浮窗在程序坞上方居中。还没说话时只是一颗 36 点高的小胶囊，里面四根青绿声波；开口后向两侧展开成一行大字，超过一行长成两行的圆角块，再长只留最后两行、上沿淡出。处理中声波收成旋转的弧、文字转灰并有一道光扫过；完成后弧变对勾、胶囊缩回再淡出。动效气质：稳、轻微回弹，和系统控件一致。',
     hud_note='位置：当前屏幕底部、程序坞上方 12 点居中。不抢焦点，不接收键盘；只有出错时的按钮可以点。',
-    menu_note='图标是声波，录音中变成实心胶囊。',
+    menu_note='图标是本项目标志的菜单栏模板图标（C 形托架），随菜单栏明暗着色；录音中反白成实心胶囊，加载中变淡，出错旁边加感叹号。',
     notch_in_menubar=False,
-    mb_idle=ic('wave', 16, 1.7),
-    mb_load=f'<span style="opacity:.4">{ic("wave", 16, 1.7)}</span>',
-    mb_rec='<span class="recpill"><span class="bars"><i></i><i></i><i></i><i></i></span></span>',
-    mb_err=ic('wave', 16, 1.7) + '<b style="font:600 11px var(--font);margin-left:-3px">!</b>',
+    mb_idle=MB_ICON,
+    mb_load=f'<span style="opacity:.4;display:flex">{MB_ICON}</span>',
+    mb_rec=f'<span class="recpill">{MB_ICON}</span>',
+    mb_err=MB_ICON + '<b style="font:600 11px var(--font);margin-left:-2px">!</b>',
     css=r"""
 :root { --t-size: 180ms; --e-size: cubic-bezier(.25,.8,.3,1); }
 .hud.A { left: 50%; bottom: 30px; translate: -50% 0; border-radius: 22px; overflow: hidden; }
@@ -671,12 +706,12 @@ B = dict(
     pos='菜单栏下方正中的一条玻璃，永远只占一行。',
     why='浮窗悬在屏幕顶部正中、菜单栏下方 8 点，是一颗独立的玻璃胶囊，不和摄像头开孔相连。还没说话时只有 30 点高、约 120 点宽；开口后左右对称拉宽成一行 17 点大字，再长也不换行，旧字向左滚走、左沿淡出。底边一根 2 点细线专门表达进度：加载时是灰色进度，处理中是青绿光带来回扫。完成后向上收起。动效气质：干脆、精确，只做水平方向的伸缩。',
     hud_note='位置：屏幕顶部正中、菜单栏下方 8 点，有没有摄像头开孔都一样。不抢焦点，不接收键盘；只有出错时的按钮可以点。',
-    menu_note='图标是一截胶囊，录音中实心并在旁边显示计时。',
+    menu_note='图标是本项目标志的菜单栏模板图标（C 形托架），随菜单栏明暗着色；录音中反白成实心胶囊，加载中变淡，出错旁边加感叹号。',
     notch_in_menubar=False,
-    mb_idle=ic('notch', 16, 1.5),
-    mb_load=f'<span style="opacity:.4">{ic("notch", 16, 1.5)}</span>',
-    mb_rec='<span class="recpill" style="padding:0 7px">0:07</span>',
-    mb_err=ic('notch', 16, 1.5) + '<b style="font:600 11px var(--font)">!</b>',
+    mb_idle=MB_ICON,
+    mb_load=f'<span style="opacity:.4;display:flex">{MB_ICON}</span>',
+    mb_rec=f'<span class="recpill">{MB_ICON}</span>',
+    mb_err=MB_ICON + '<b style="font:600 11px var(--font);margin-left:-2px">!</b>',
     css=r"""
 :root { --t-size: 160ms; --e-size: cubic-bezier(.3,0,.2,1); }
 .hud.B { left: 50%; top: 32px; translate: -50% 0; border-radius: 20px; overflow: hidden; transform-origin: 50% 0; }
@@ -752,12 +787,12 @@ C = dict(
     pos='跟着文字光标走的一粒玻璃圆点，视线不用离开正在写的地方。',
     why='浮窗出现在当前文字光标的正下方。还没说话时只有一粒 30 点的玻璃圆点，里面一圈青绿细环随呼吸缩放；开口后从圆点右侧长出一张玻璃卡片，17 点大字，最多两行，新字在底部、旧行上沿淡出。处理中细环变成旋转的弧；完成后卡片先缩回圆点，圆点里出对勾再淡掉。拿不到光标位置时（部分应用不提供）退到鼠标指针右下方。动效气质：有弹性、像从光标里冒出来，最灵动，也最需要调校。',
     hud_note='位置：文字光标正下方 6 点，左缘对齐光标；拿不到光标位置时放在鼠标指针右下方 12 点。不抢焦点，不接收键盘；只有出错时的按钮可以点。',
-    menu_note='图标是文字光标加一个小圆点，录音中圆点变实心。',
+    menu_note='图标是本项目标志的菜单栏模板图标（C 形托架），随菜单栏明暗着色；录音中反白成实心胶囊，加载中变淡，出错旁边加感叹号。',
     notch_in_menubar=False,
-    mb_idle=ic('caret', 16, 1.5),
-    mb_load=f'<span style="opacity:.4">{ic("caret", 16, 1.5)}</span>',
-    mb_rec='<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5.5 3h4M5.5 13h4M7.5 3v10"/><circle cx="12" cy="11" r="2.4" fill="currentColor"/></svg>',
-    mb_err=ic('caret', 16, 1.5) + '<b style="font:600 11px var(--font)">!</b>',
+    mb_idle=MB_ICON,
+    mb_load=f'<span style="opacity:.4;display:flex">{MB_ICON}</span>',
+    mb_rec=f'<span class="recpill">{MB_ICON}</span>',
+    mb_err=MB_ICON + '<b style="font:600 11px var(--font);margin-left:-2px">!</b>',
     css=r"""
 :root { --t-size: 240ms; --e-size: cubic-bezier(.34,1.3,.64,1); }
 .hud.C { left: var(--cx, 104px); top: var(--cy, 62px); display: flex; gap: 6px; align-items: flex-start; transform-origin: 0 0; }

@@ -33,6 +33,9 @@ public final class RecordingSessionController {
     public var settings: VoiceSettings {
         didSet {
             if !fixedProcessor { processor = TextPostProcessor(settings: settings.textProcessing) }
+            if oldValue.session.idleUnloadAfter != settings.session.idleUnloadAfter, canReleaseEngine {
+                scheduleIdleUnload()
+            }
             if phase == .recording, oldValue.language != settings.language || oldValue.vocabulary != settings.vocabulary {
                 discardPreview()
                 previewContext = PreviewTranscriptionContext()
@@ -62,7 +65,16 @@ public final class RecordingSessionController {
     @ObservationIgnored private var previewTask: Task<Void, Never>?
     @ObservationIgnored private var finishTask: Task<Void, Never>?
     @ObservationIgnored private var engineTask: Task<Void, Never>?
+    @ObservationIgnored private var engineTransition: Task<Void, Never>?
+    @ObservationIgnored private var engineRevision = 0
     @ObservationIgnored private var idleTask: Task<Void, Never>?
+    @ObservationIgnored private var memoryPressureSource: (any DispatchSourceMemoryPressure)?
+    @ObservationIgnored private var releaseForMemoryPressure = false
+
+    private var canReleaseEngine: Bool {
+        if case .failed = phase { return true }
+        return phase == .idle
+    }
     @ObservationIgnored private var retryExpiryTask: Task<Void, Never>?
     /// 音频来源的开关操作串成一条链，保证"取消后马上开始"时旧的 stop 不会关掉新的录音。
     @ObservationIgnored private var lastSourceOperation: Task<Void, Never>?
@@ -79,6 +91,13 @@ public final class RecordingSessionController {
         processor = postProcessor ?? TextPostProcessor(settings: settings.textProcessing)
         fixedProcessor = postProcessor != nil
         self.retryRetention = retryRetention
+        let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical],
+                                                               queue: .global(qos: .utility))
+        pressure.setEventHandler { @Sendable [weak self] in
+            Task { @MainActor in self?.handleMemoryPressure() }
+        }
+        memoryPressureSource = pressure
+        pressure.activate()
     }
 
     // MARK: 操作
@@ -130,8 +149,8 @@ public final class RecordingSessionController {
         stopSource()
         resetSessionData()
         phase = .idle
-        onEvent?(.cancelled)
         scheduleIdleUnload()
+        onEvent?(.cancelled)
         return true
     }
 
@@ -141,6 +160,8 @@ public final class RecordingSessionController {
         generation += 1
         let current = generation
         clearRetryExpiry()
+        idleTask?.cancel()
+        idleTask = nil
         phase = pendingText == nil ? .transcribing : .delivering
         finishTask = Task {
             guard self.generation == current else { return }
@@ -159,40 +180,96 @@ public final class RecordingSessionController {
         generation += 1
         stopAllTasks()
         stopSource()
-        engineTask?.cancel()
+        invalidateEnginePreparation()
         idleTask?.cancel()
+        idleTask = nil
+        memoryPressureSource?.cancel()
+        memoryPressureSource = nil
         resetSessionData()
         phase = .idle
         onEvent = nil
     }
 
-    /// 在后台准备引擎（可提前调用，比如应用启动或快捷键按下时）。重复调用无副作用。
+    /// 在后台准备引擎。待旧引擎关闭后再加载，录音可同时开始。
     public func prepareEngine() {
         guard !isShutDown, engineTask == nil else { return }
         let engine = engine
-        engineTask = Task {
-            if await engine.state != .ready { self.engineState = .loading }
-            try? await engine.prepare()
-            self.engineState = await engine.state
-            self.engineTask = nil
+        let revision = engineRevision
+        let transition = engineTransition
+        engineTask = Task { [weak self] in
+            await transition?.value
+            guard let self, self.engineIsCurrent(revision) else { return }
+            defer {
+                if self.engineRevision == revision {
+                    self.engineTask = nil
+                    if self.canReleaseEngine, self.engineState == .ready, self.idleTask == nil {
+                        self.scheduleIdleUnload()
+                    }
+                }
+            }
+            let before = await engine.state
+            guard self.engineIsCurrent(revision) else { return }
+            if before != .ready {
+                self.engineState = .loading
+                try? await engine.prepare()
+            }
+            let after = await engine.state
+            guard self.engineIsCurrent(revision) else { return }
+            self.engineState = after
         }
     }
 
-    /// 释放引擎内存。只在空闲时有效。
+    /// 空闲或失败待重试时可释放模型。重试的录音和文字独立于模型保留。
     public func unloadEngine() async {
-        guard phase == .idle else { return }
-        await engine.unload()
-        engineState = await engine.state
+        if let transition = engineTransition { await transition.value }
+        guard !isShutDown, !Task.isCancelled, canReleaseEngine, engineTransition == nil else { return }
+        releaseForMemoryPressure = false
+        let engine = engine
+        invalidateEnginePreparation()
+        let revision = engineRevision
+        let transition = Task { [weak self] in
+            await engine.unload()
+            let state = await engine.state
+            guard let self, self.engineIsCurrent(revision) else { return }
+            self.engineState = state
+            self.engineTransition = nil
+        }
+        engineTransition = transition
+        await transition.value
     }
 
-    /// 换引擎（例如在主力与轻量模型之间切换）。只在空闲时有效，旧引擎会被释放。
+    /// 空闲时选择新模型。选择同步生效，后台关闭旧引擎；随后的录音先采集、再等新模型。
     public func replaceEngine(_ newEngine: any SpeechEngine) async {
-        guard phase == .idle else { return }
+        guard !isShutDown, phase == .idle, engine !== newEngine else { return }
+        let previous = engine
+        let previousTransition = engineTransition
+        invalidateEnginePreparation()
+        let revision = engineRevision
+        idleTask?.cancel()
+        idleTask = nil
+        engine = newEngine
+        engineState = .unloaded
+        let transition = Task { [weak self] in
+            await previousTransition?.value
+            await previous.unload()
+            let state = await newEngine.state
+            guard let self, self.engineIsCurrent(revision) else { return }
+            self.engineState = state
+            self.engineTransition = nil
+            if self.canReleaseEngine, state == .ready || self.releaseForMemoryPressure { self.scheduleIdleUnload() }
+        }
+        engineTransition = transition
+        await transition.value
+    }
+
+    private func engineIsCurrent(_ revision: Int) -> Bool {
+        !isShutDown && !Task.isCancelled && engineRevision == revision
+    }
+
+    private func invalidateEnginePreparation() {
+        engineRevision += 1
         engineTask?.cancel()
         engineTask = nil
-        await engine.unload()
-        engine = newEngine
-        engineState = await newEngine.state
     }
 
     // MARK: 流程
@@ -234,7 +311,7 @@ public final class RecordingSessionController {
             try? await clock.sleep(until: nextUpdate)
             guard !Task.isCancelled, generation == current, phase == .recording else { return }
             nextUpdate = clock.now + .seconds(settings.session.previewInterval)
-            guard recordedDuration >= settings.session.minimumPreviewAudio,
+            guard recordedDuration >= settings.session.minimumPreviewAudio, engineTransition == nil,
                   await engine.state == .ready else { continue }
             guard !Task.isCancelled, generation == current, phase == .recording else { return }
             let context = previewContext
@@ -280,13 +357,17 @@ public final class RecordingSessionController {
             endSession(.emptyResult)
             return
         }
+        let engine = engine
+        let revision = engineRevision
         do {
+            await engineTransition?.value
+            guard generation == current, engineIsCurrent(revision) else { return }
             let before = await engine.state
-            guard generation == current else { return }
+            guard generation == current, engineIsCurrent(revision) else { return }
             if before != .ready { engineState = .loading }
             try await engine.prepare()
             let after = await engine.state
-            guard generation == current else { return }
+            guard generation == current, engineIsCurrent(revision) else { return }
             engineState = after
             let result = try await engine.transcribe(
                 TranscriptionRequest(samples: samples, language: settings.language,
@@ -297,7 +378,7 @@ public final class RecordingSessionController {
             return
         } catch {
             let state = await engine.state
-            guard generation == current else { return }
+            guard generation == current, engineIsCurrent(revision) else { return }
             engineState = state
             let kind: SessionFailure.Kind = switch error as? EngineError {
             case .loadFailed, .modelNotInstalled: .engineLoad
@@ -352,6 +433,7 @@ public final class RecordingSessionController {
             resetSessionData()
         }
         phase = .failed(failure)
+        scheduleIdleUnload()
         onEvent?(.failed(failure))
     }
 
@@ -418,14 +500,23 @@ public final class RecordingSessionController {
         return operation
     }
 
+    func handleMemoryPressure() {
+        guard !isShutDown else { return }
+        releaseForMemoryPressure = true
+        if canReleaseEngine { scheduleIdleUnload() }
+    }
+
     private func scheduleIdleUnload() {
         idleTask?.cancel()
-        guard let delay = settings.session.idleUnloadAfter else { return }
-        // TODO(实现方): 闲置释放的时长和策略待实测（卸载、重载耗时和内存），可能改成按内存压力释放。
-        idleTask = Task {
+        idleTask = nil
+        guard !isShutDown, canReleaseEngine else { return }
+        let delay = releaseForMemoryPressure ? 0 : settings.session.idleUnloadAfter
+        guard let delay, delay.isFinite, delay >= 0 else { return }
+        idleTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled, self.phase == .idle else { return }
+            guard let self, !Task.isCancelled, self.canReleaseEngine else { return }
             await self.unloadEngine()
+            if !Task.isCancelled { self.idleTask = nil }
         }
     }
 }

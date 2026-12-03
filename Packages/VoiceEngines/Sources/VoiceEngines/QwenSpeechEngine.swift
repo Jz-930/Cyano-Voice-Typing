@@ -53,6 +53,7 @@ public actor QwenSpeechEngine: SpeechEngine {
     }
 
     public func prepare(progress: @escaping @Sendable (Double) -> Void) async throws {
+        try Task.checkCancellation()
         if recognizer != nil { return }
         let task: Task<Void, Error>
         if let loadTask {

@@ -46,14 +46,18 @@ public enum CaretPlacement {
     /// 矩形是否像一个真实的光标框：有高度、不过大、数值有限、落在某块屏幕上。
     /// 一些应用对空选区返回全零的框，也算不可用。
     public static func isUsable(_ rect: CGRect, screens: [CGRect]) -> Bool {
-        guard !rect.isNull, !rect.isInfinite,
-              rect.origin.x.isFinite, rect.origin.y.isFinite, rect.width.isFinite, rect.height.isFinite,
-              rect.height > 0, rect.width >= 0, rect.height <= maximumCaretHeight
-        else { return false }
-        if rect.origin == .zero, rect.width == 0 { return false }
+        guard hasUsableDimensions(rect) else { return false }
         // 宽为 0 的光标框用一个 1 点宽的框判断是否在屏幕上（零宽矩形与任何矩形都不相交）。
         let probe = CGRect(x: rect.minX, y: rect.minY, width: max(rect.width, 1), height: rect.height)
         return screens.contains { $0.intersects(probe) }
+    }
+
+    static func hasUsableDimensions(_ rect: CGRect) -> Bool {
+        guard !rect.isNull, !rect.isInfinite, rect.origin.x.isFinite, rect.origin.y.isFinite,
+              rect.size.width.isFinite, rect.size.height.isFinite,
+              rect.size.height > 0, rect.size.width >= 0, rect.size.height <= maximumCaretHeight
+        else { return false }
+        return rect.origin != .zero || rect.size.width > 0
     }
 
     /// 辅助功能坐标（原点在主屏左上角、y 向下）换成全局坐标（原点在主屏左下角、y 向上）。
@@ -66,61 +70,99 @@ public enum CaretPlacement {
 
 /// 通过辅助功能接口取前台应用焦点元素里文字光标（选区）的屏幕矩形。
 ///
-/// 查询在后台线程做，单次跨进程调用的超时压到 `timeout`，整体也按 `timeout` 截止；
-/// 截止时直接返回 `.timedOut`，后台那次调用自己结束后结果丢弃。不抛错、不卡主线程。
-// TODO(实现方): 各应用取光标位置的兼容性实测见交接说明《交给实现方的活》；
-//   Electron、终端、部分网页输入框可能只给零框或不给，可考虑退到焦点元素自身的框（kAXPosition/kAXSize）。
+/// 整体查询受时限约束。后台 AX 调用串行执行，已经超时或取消的查询跳过，
+/// 避免对无响应应用不断创建线程并积压请求。
 public enum CaretLocator {
-    @MainActor
-    public static func lookup(timeout: Duration = .milliseconds(250)) async -> CaretLookup {
-        guard AXIsProcessTrusted() else { return .unavailable }
-        // 主屏高度用于坐标换算，在主线程取。
-        guard let primaryHeight = NSScreen.screens.first?.frame.height else { return .unavailable }
-        let seconds = Float(Double(timeout.components.seconds) + Double(timeout.components.attoseconds) / 1e18)
+    private static let queue = DispatchQueue(label: "com.cyano.voicetyping.caret-lookup", qos: .userInitiated)
 
-        let resumed = OSAllocatedUnfairLock(initialState: false)
-        return await withCheckedContinuation { (continuation: CheckedContinuation<CaretLookup, Never>) in
-            @Sendable func finish(_ result: CaretLookup) {
-                let first = resumed.withLock { done in
-                    defer { done = true }
-                    return !done
-                }
-                if first { continuation.resume(returning: result) }
-            }
-            Thread.detachNewThread {
-                let rect = queryCaretRect(messagingTimeout: seconds)
-                finish(rect.map { .found(CaretPlacement.globalRect(fromAccessibility: $0, primaryScreenHeight: primaryHeight)) }
-                    ?? .unavailable)
-            }
-            Task.detached {
-                try? await Task.sleep(for: timeout)
-                finish(.timedOut)
-            }
+    /// 指定进程时只查该进程，便于在隔离测试宿主中验证；默认查当前前台应用。
+    @MainActor
+    public static func lookup(timeout: Duration = .milliseconds(250), in processIdentifier: pid_t? = nil) async -> CaretLookup {
+        guard AXIsProcessTrusted(), let primary = NSScreen.screens.first else { return .unavailable }
+        guard let pid = processIdentifier ?? NSWorkspace.shared.frontmostApplication?.processIdentifier else {
+            return .unavailable
         }
+        let initialScreenFrames = NSScreen.screens.map(\.frame)
+        let primaryHeight = primary.frame.height
+        let deadline = ContinuousClock.now + timeout
+        let seconds = Float(Double(timeout.components.seconds) + Double(timeout.components.attoseconds) / 1e18)
+        guard seconds > 0, seconds.isFinite else { return .timedOut }
+
+        let state = OSAllocatedUnfairLock(initialState: LookupState.waiting)
+        let result = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let active = state.withLock { value in
+                    guard case .waiting = value else { return false }
+                    value = .running(continuation)
+                    return true
+                }
+                guard active else { continuation.resume(returning: .unavailable); return }
+                queue.async {
+                    guard state.withLock({ if case .running = $0 { true } else { false } }) else { return }
+                    guard ContinuousClock.now < deadline else { finish(.timedOut, state: state); return }
+                    let rect = queryCaretRect(in: pid, deadline: deadline, timeout: seconds)
+                    let outcome = rect.map {
+                        CaretLookup.found(CaretPlacement.globalRect(fromAccessibility: $0, primaryScreenHeight: primaryHeight))
+                    } ?? .unavailable
+                    finish(ContinuousClock.now < deadline ? outcome : .timedOut, state: state)
+                }
+                // 截止后不等对方应用返回。
+                Task.detached {
+                    try? await ContinuousClock().sleep(until: deadline)
+                    finish(.timedOut, state: state)
+                }
+            }
+        } onCancel: {
+            finish(.unavailable, state: state)
+        }
+        guard initialScreenFrames == NSScreen.screens.map(\.frame) else { return .unavailable }
+        if processIdentifier == nil, NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+            return .unavailable
+        }
+        return result
     }
 
-    /// 同步查询，返回辅助功能坐标下的矩形。会阻塞，只在后台线程调用。
-    nonisolated static func queryCaretRect(messagingTimeout: Float) -> CGRect? {
-        let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, messagingTimeout)
+    private enum LookupState: Sendable {
+        case waiting
+        case running(CheckedContinuation<CaretLookup, Never>)
+        case finished
+    }
+
+    private static func finish(_ result: CaretLookup, state: OSAllocatedUnfairLock<LookupState>) {
+        let continuation = state.withLock { value -> CheckedContinuation<CaretLookup, Never>? in
+            defer { value = .finished }
+            if case let .running(continuation) = value { return continuation }
+            return nil
+        }
+        continuation?.resume(returning: result)
+    }
+
+    /// 同步查询；只请求焦点、选区范围和屏幕矩形，不读正文。
+    private static func queryCaretRect(in pid: pid_t, deadline: ContinuousClock.Instant, timeout: Float) -> CGRect? {
+        let application = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(application, timeout)
         var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+        guard AXUIElementCopyAttributeValue(application, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID(),
+              ContinuousClock.now < deadline else { return nil }
         let element = focused as! AXUIElement // 类型已核对
-        AXUIElementSetMessagingTimeout(element, messagingTimeout)
+        AXUIElementSetMessagingTimeout(element, timeout)
 
         var rangeValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
               let rangeValue, CFGetTypeID(rangeValue) == AXValueGetTypeID() else { return nil }
         var range = CFRange()
-        guard AXValueGetValue(rangeValue as! AXValue, .cfRange, &range) else { return nil }
+        guard AXValueGetValue(rangeValue as! AXValue, .cfRange, &range),
+              range.location >= 0, range.length >= 0, range.location <= Int.max - range.length,
+              ContinuousClock.now < deadline else { return nil }
 
-        if let rect = bounds(of: range, in: element), rect.height > 0 { return rect }
-        // 空选区时不少应用给零框：改问光标前一个字的框，取它的右边缘当光标。
-        guard range.length == 0, range.location > 0,
-              let previous = bounds(of: CFRange(location: range.location - 1, length: 1), in: element),
-              previous.height > 0 else { return nil }
-        return CGRect(x: previous.maxX, y: previous.minY, width: 0, height: previous.height)
+        // 取选区首端的插入点，避免把长选区的整段矩形当作光标。
+        let start = CFRange(location: range.location, length: 0)
+        if let rect = bounds(of: start, in: element), CaretPlacement.hasUsableDimensions(rect) { return rect }
+        // 一些应用不支持零长范围。只有选区本身能返回可用框时才使用，空选区回到屏幕底部。
+        guard range.length > 0, ContinuousClock.now < deadline,
+              let rect = bounds(of: range, in: element), CaretPlacement.hasUsableDimensions(rect) else { return nil }
+        return rect
     }
 
     private static func bounds(of range: CFRange, in element: AXUIElement) -> CGRect? {

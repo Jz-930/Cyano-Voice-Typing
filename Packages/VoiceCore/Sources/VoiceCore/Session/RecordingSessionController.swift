@@ -76,6 +76,9 @@ public final class RecordingSessionController {
         return phase == .idle
     }
     @ObservationIgnored private var retryExpiryTask: Task<Void, Never>?
+    @ObservationIgnored private var retryDeadline: ContinuousClock.Instant?
+    @ObservationIgnored private var retryFailure: SessionFailure?
+    @ObservationIgnored private var deliveryInFlight = false
     /// 音频来源的开关操作串成一条链，保证"取消后马上开始"时旧的 stop 不会关掉新的录音。
     @ObservationIgnored private var lastSourceOperation: Task<Void, Never>?
 
@@ -156,10 +159,9 @@ public final class RecordingSessionController {
 
     /// 失败后重试：用保留的录音重新识别，或把保留的文字重新送达。
     public func retry() {
-        guard case let .failed(failure) = phase, failure.canRetry else { return }
+        guard case let .failed(failure) = phase, failure.canRetry, !expireRetryIfNeeded() else { return }
         generation += 1
         let current = generation
-        clearRetryExpiry()
         idleTask?.cancel()
         idleTask = nil
         phase = pendingText == nil ? .transcribing : .delivering
@@ -352,7 +354,7 @@ public final class RecordingSessionController {
 
     private func recognizeAndDeliver(generation current: Int) async {
         phase = .transcribing
-        let samples = audio
+        var samples = audio
         guard !samples.isEmpty else {
             endSession(.emptyResult)
             return
@@ -367,12 +369,13 @@ public final class RecordingSessionController {
             if before != .ready { engineState = .loading }
             try await engine.prepare()
             let after = await engine.state
-            guard generation == current, engineIsCurrent(revision) else { return }
+            guard generation == current, engineIsCurrent(revision), !expireRetryIfNeeded() else { return }
             engineState = after
             let result = try await engine.transcribe(
                 TranscriptionRequest(samples: samples, language: settings.language,
                                      vocabulary: settings.vocabulary, purpose: .final))
-            guard generation == current else { return }
+            samples = []
+            guard generation == current, !expireRetryIfNeeded() else { return }
             await deliver(processor.process(result.text), generation: current)
         } catch is CancellationError {
             return
@@ -390,6 +393,7 @@ public final class RecordingSessionController {
     }
 
     private func deliver(_ text: String, generation current: Int) async {
+        guard generation == current, !expireRetryIfNeeded() else { return }
         guard !text.isEmpty else {
             endSession(.emptyResult)
             return
@@ -398,38 +402,65 @@ public final class RecordingSessionController {
         previewText = ""
         pendingText = nil
         phase = .delivering
+        deliveryInFlight = true
         do {
             let method = try await delivery.deliver(text)
             guard generation == current else { return }
+            deliveryInFlight = false
             endSession(.delivered(method))
         } catch {
             guard generation == current else { return }
-            pendingText = text
-            fail(.init(kind: .delivery, message: "文字送达失败", canRetry: true))
+            deliveryInFlight = false
+            let canRetry = !retryDeadlineHasPassed
+            if canRetry { pendingText = text }
+            fail(.init(kind: .delivery, message: "文字送达失败", canRetry: canRetry))
         }
     }
 
     // MARK: 工具
+
+    private var retryDeadlineHasPassed: Bool {
+        retryDeadline.map { ContinuousClock.now >= $0 } ?? false
+    }
+
+    private func expireRetryIfNeeded() -> Bool {
+        guard retryDeadlineHasPassed, let deadline = retryDeadline else { return false }
+        expireRetry(at: deadline)
+        return true
+    }
+
+    private func expireRetry(at deadline: ContinuousClock.Instant) {
+        // 送达已实际开始时由它返回结果。若收到失败，原期限仍阻止再次保留正文。
+        guard retryDeadline == deadline, var failure = retryFailure, !deliveryInFlight else { return }
+        let wasActive = !canReleaseEngine
+        generation += 1
+        stopAllTasks()
+        resetSessionData()
+        failure.canRetry = false
+        phase = .failed(failure)
+        if wasActive { scheduleIdleUnload() }
+        onEvent?(.failed(failure))
+    }
 
     private func fail(_ failure: SessionFailure) {
         stopAllTasks()
         stopSource()
         previewText = ""
         audioLevel = 0
-        if failure.canRetry {
-            let current = generation
-            retryExpiryTask = Task { [weak self] in
-                guard let retention = self?.retryRetention else { return }
-                try? await Task.sleep(for: retention)
-                guard !Task.isCancelled, let self, self.generation == current,
-                      self.phase == .failed(failure) else { return }
-                self.resetSessionData()
-                var expired = failure
-                expired.canRetry = false
-                self.phase = .failed(expired)
-                self.onEvent?(.failed(expired))
+        var failure = failure
+        if failure.canRetry, !retryDeadlineHasPassed {
+            retryFailure = failure
+            if retryDeadline == nil {
+                let deadline = ContinuousClock.now + retryRetention
+                retryDeadline = deadline
+                retryExpiryTask = Task { [weak self] in
+                    try? await ContinuousClock().sleep(until: deadline)
+                    guard !Task.isCancelled else { return }
+                    self?.expireRetry(at: deadline)
+                }
             }
         } else {
+            failure.canRetry = false
             resetSessionData()
         }
         phase = .failed(failure)
@@ -441,6 +472,7 @@ public final class RecordingSessionController {
         audio = []
         pendingText = nil
         previewText = ""
+        deliveryInFlight = false
         clearRetryExpiry()
         finishTask = nil
         phase = .idle
@@ -450,6 +482,7 @@ public final class RecordingSessionController {
 
     private func resetSessionData() {
         clearRetryExpiry()
+        deliveryInFlight = false
         audio = []
         pendingText = nil
         previewText = ""
@@ -460,6 +493,8 @@ public final class RecordingSessionController {
     private func clearRetryExpiry() {
         retryExpiryTask?.cancel()
         retryExpiryTask = nil
+        retryDeadline = nil
+        retryFailure = nil
     }
 
     private func discardPreview() {

@@ -18,6 +18,10 @@ public final class RecordingSessionController {
     // MARK: 给界面看的状态
 
     public private(set) var phase: SessionPhase = .idle
+    /// 本次会话的预览开关。开始时取当前设置，会话结束后清空。
+    public private(set) var activePreviewEnabled: Bool?
+    /// 收到首块非空 PCM 后为真，音频流结束后复位。静音也是有效 PCM。
+    public private(set) var isCapturingAudio = false
     /// 预览文字，已经过后处理。
     public private(set) var previewText = ""
     /// 引擎状态的最近一次快照。
@@ -36,7 +40,8 @@ public final class RecordingSessionController {
             if oldValue.session.idleUnloadAfter != settings.session.idleUnloadAfter, canReleaseEngine {
                 scheduleIdleUnload()
             }
-            if phase == .recording, oldValue.language != settings.language || oldValue.vocabulary != settings.vocabulary {
+            if phase == .recording, previewContext != nil,
+               oldValue.language != settings.language || oldValue.vocabulary != settings.vocabulary {
                 discardPreview()
                 previewContext = PreviewTranscriptionContext()
             }
@@ -123,11 +128,12 @@ public final class RecordingSessionController {
         resetSessionData()
         idleTask?.cancel()
         idleTask = nil
+        activePreviewEnabled = settings.session.previewEnabled
         phase = .recording
         prepareEngine()
         let sourceStart = startSource(generation: current)
         captureTask = Task { await self.capture(generation: current, starting: sourceStart) }
-        if settings.session.previewEnabled {
+        if activePreviewEnabled == true {
             previewContext = PreviewTranscriptionContext()
             previewTask = Task { await self.previewLoop(generation: current) }
         }
@@ -298,10 +304,18 @@ public final class RecordingSessionController {
             return
         }
         guard generation == current else { return }
+        defer {
+            if generation == current {
+                isCapturingAudio = false
+                audioLevel = 0
+            }
+        }
         do {
             for try await chunk in stream {
                 guard generation == current else { return }
+                guard !chunk.samples.isEmpty else { continue }
                 audio += chunk.samples
+                if !isCapturingAudio { isCapturingAudio = true }
                 audioLevel = chunk.level
                 recordedDuration = SpeechAudio.duration(ofSampleCount: audio.count)
             }
@@ -312,7 +326,6 @@ public final class RecordingSessionController {
                            audioReason: (error as? AudioSourceError)?.reason))
             }
         }
-        audioLevel = 0
     }
 
     private func previewLoop(generation current: Int) async {
@@ -457,6 +470,7 @@ public final class RecordingSessionController {
         stopSource()
         previewText = ""
         audioLevel = 0
+        activePreviewEnabled = nil
         var failure = failure
         if failure.canRetry, !retryDeadlineHasPassed {
             retryFailure = failure
@@ -485,6 +499,7 @@ public final class RecordingSessionController {
         deliveryInFlight = false
         clearRetryExpiry()
         finishTask = nil
+        activePreviewEnabled = nil
         phase = .idle
         scheduleIdleUnload()
         onEvent?(event)
@@ -497,6 +512,7 @@ public final class RecordingSessionController {
         pendingText = nil
         previewText = ""
         audioLevel = 0
+        activePreviewEnabled = nil
         recordedDuration = 0
     }
 
@@ -514,6 +530,7 @@ public final class RecordingSessionController {
 
     private func stopAllTasks() {
         discardPreview()
+        isCapturingAudio = false
         captureTask?.cancel()
         previewTask?.cancel()
         finishTask?.cancel()

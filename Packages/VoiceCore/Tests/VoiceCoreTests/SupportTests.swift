@@ -93,6 +93,34 @@ struct VoiceSettingsTests {
         #expect(VoiceSettings.default.session.idleUnloadAfter == 30)
     }
 
+    @Test func 旧会话缺少预览字段时保留其他偏好() throws {
+        let old = Data(#"{"language":"english","session":{"previewInterval":0.7,"minimumPreviewAudio":0.9,"tailDuration":0.8,"idleUnloadAfter":60}}"#.utf8)
+        let settings = try JSONDecoder().decode(VoiceSettings.self, from: old)
+        #expect(settings.language == .english)
+        #expect(settings.session.previewEnabled)
+        #expect(settings.session.previewInterval == 0.7)
+        #expect(settings.session.minimumPreviewAudio == 0.9)
+        #expect(settings.session.tailDuration == 0.8)
+        #expect(settings.session.idleUnloadAfter == 60)
+    }
+
+    @Test func 省电偏好重读保持_清空回到默认() throws {
+        let suite = "voicecore-power-saving-tests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = UserDefaultsSettingsStore(defaults: defaults)
+        #expect(store.load().session.previewEnabled)
+        #expect(store.load().session.idleUnloadAfter == 30)
+        var settings = store.load()
+        settings.session.previewEnabled = false
+        settings.session.idleUnloadAfter = nil
+        try store.save(settings)
+        let reopened = UserDefaultsSettingsStore(defaults: try #require(UserDefaults(suiteName: suite)))
+        #expect(reopened.load() == settings)
+        defaults.removePersistentDomain(forName: suite)
+        #expect(reopened.load() == .default)
+    }
+
     @Test func UserDefaults读写() throws {
         let suite = "voicecore-tests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

@@ -34,6 +34,22 @@ public struct SessionSettings: Codable, Equatable, Sendable {
     }
 
     public static let `default` = SessionSettings()
+
+    private enum CodingKeys: String, CodingKey {
+        case previewEnabled, previewInterval, minimumPreviewAudio, tailDuration, idleUnloadAfter
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = Self.default
+        previewEnabled = try container.decodeIfPresent(Bool.self, forKey: .previewEnabled) ?? defaults.previewEnabled
+        previewInterval = try container.decodeIfPresent(Double.self, forKey: .previewInterval) ?? defaults.previewInterval
+        minimumPreviewAudio = try container.decodeIfPresent(Double.self, forKey: .minimumPreviewAudio)
+            ?? defaults.minimumPreviewAudio
+        tailDuration = try container.decodeIfPresent(Double.self, forKey: .tailDuration) ?? defaults.tailDuration
+        // 旧版把「不释放」编码为缺字段，沿用该字段的约定。
+        idleUnloadAfter = try container.decodeIfPresent(Double.self, forKey: .idleUnloadAfter)
+    }
 }
 
 /// 核心线负责的全部设置。快捷键、界面外观等由系统线和界面线各自管理。

@@ -152,7 +152,8 @@ final class AppModel {
             modelIdleRelease: idle,
             hotkeys: hotkeySettings,
             microphoneID: prefs.microphoneID,
-            text: SettingsBridge.textSettings(from: settings.textProcessing)
+            text: SettingsBridge.textSettings(from: settings.textProcessing),
+            powerSaving: !settings.session.previewEnabled
         )
         let policy = deliveryPolicy
         policy.method = prefs.temporaryClipboardOnly ? .clipboardOnly : .paste
@@ -383,7 +384,7 @@ final class AppModel {
                 panelModel.stage = .failed(kind: .microphoneUnavailable,
                                            message: Self.audioFailureTitle(.permissionDenied), canRetry: false)
                 sessionLog.notice("没有麦克风权限，未开始录音")
-                hotkeys.setEscapeCapture(true)
+                setEscapeCapture(true)
             }
         }
     }
@@ -405,7 +406,7 @@ final class AppModel {
         if microphonePermissionIssue {
             microphonePermissionIssue = false
             panelModel.stage = .cancelled
-            hotkeys.setEscapeCapture(false)
+            setEscapeCapture(false)
         }
         if controller.cancel(), deliveryPolicy.clipboardCleanup == nil {
             deliveryPolicy.clipboardCleanup = Task { [weak self] in
@@ -414,6 +415,13 @@ final class AppModel {
                 deliveryPolicy.clipboardCleanup = nil
             }
         }
+    }
+
+    private func setEscapeCapture(_ enabled: Bool) {
+        #if DEBUG
+            guard !DebugDictation.isIsolated else { return }
+        #endif
+        hotkeys.setEscapeCapture(enabled)
     }
 
     func retrySession() {
@@ -471,6 +479,7 @@ final class AppModel {
             accepted.selectedEngineID = old.selectedEngineID
         }
         voice.session.idleUnloadAfter = accepted.modelIdleRelease.seconds
+        voice.session.previewEnabled = !accepted.powerSaving
         voice.textProcessing = SettingsBridge.coreTextSettings(from: accepted.text)
 
         if accepted.hudPosition != old.hudPosition {
@@ -557,9 +566,11 @@ final class AppModel {
                 defaults.removePersistentDomain(forName: domain)
             }
             preferences = AppPreferences()
+            let voice = VoiceSettings.default
             settingsValues = SettingsValues(launchAtLogin: loginItem.enabled,
-                                            selectedEngineID: SettingsBridge.engineID(for: .primary))
-            controller.settings = .default
+                                            selectedEngineID: SettingsBridge.engineID(for: voice.engine),
+                                            powerSaving: !voice.session.previewEnabled)
+            controller.settings = voice
             deliveryPolicy.method = .paste
             deliveryPolicy.lastOutcome = nil
             panel.resetPosition()
@@ -713,13 +724,17 @@ final class AppModel {
         var engine: VoiceCore.EngineState
         var level: Float
         var duration: TimeInterval
+        var activePreviewEnabled: Bool?
+        var isCapturingAudio: Bool
     }
 
     private func observeSession() {
         let controller = controller
         let snapshots = Observations { @MainActor in
             SessionSnapshot(phase: controller.phase, preview: controller.previewText, engine: controller.engineState,
-                            level: controller.audioLevel, duration: controller.recordedDuration)
+                            level: controller.audioLevel, duration: controller.recordedDuration,
+                            activePreviewEnabled: controller.activePreviewEnabled,
+                            isCapturingAudio: controller.isCapturingAudio)
         }
         Task { [weak self] in
             var lastEngine: VoiceCore.EngineState?
@@ -734,6 +749,8 @@ final class AppModel {
     private func apply(_ s: SessionSnapshot, previousEngine: VoiceCore.EngineState?) {
         if s.phase == controller.phase {
             panelModel.previewText = s.phase == .recording || s.phase == .finishing || s.phase == .transcribing ? s.preview : ""
+            panelModel.powerSaving = s.activePreviewEnabled == false
+            panelModel.captureStarted = s.isCapturingAudio
         }
         panelModel.audioLevel = s.level
         panelModel.recordedDuration = s.duration
@@ -778,11 +795,7 @@ final class AppModel {
 
     private func phaseChanged(_ phase: SessionPhase) {
         // 录音、处理、失败期间才接管 Esc（送达阶段不能取消）。
-        #if DEBUG
-            if !DebugDictation.isIsolated { hotkeys.setEscapeCapture(phase.isCancellable) }
-        #else
-            hotkeys.setEscapeCapture(phase.isCancellable)
-        #endif
+        setEscapeCapture(phase.isCancellable)
         switch phase {
         case .idle:
             // 送达的提示由 sessionEnded 设置，浮窗自己停一会儿再收起；其余情况直接收起。
@@ -936,6 +949,8 @@ final class AppModel {
             panelModel.previewText = ""
             panelModel.audioLevel = 0.4
             panelModel.recordedDuration = 9
+            panelModel.powerSaving = false
+            panelModel.captureStarted = true
             switch sample {
             case "loading": panelModel.engineStatus = .loading; panelModel.stage = .recording
             case "listening": panelModel.stage = .recording

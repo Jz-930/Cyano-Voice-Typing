@@ -26,13 +26,16 @@ extension AppModel {
 
     var menuState: MenuBarState {
         let effective = SettingsBridge.hotkeySettings(from: plan.effectiveHotkeys, base: settingsValues.hotkeys)
+        let sessionPowerSaving = controller.phase == .recording ? controller.activePreviewEnabled.map { !$0 } : nil
         return MenuBarState(activity: menuActivity,
                             hotkeyLabel: HotkeyDisplay.primaryLabel(effective),
                             engines: engineOptions,
                             selectedEngineID: settingsValues.selectedEngineID,
                             microphones: microphones,
                             selectedMicrophoneID: settingsValues.microphoneID,
-                            systemDefaultMicrophoneName: defaultMicrophoneName)
+                            systemDefaultMicrophoneName: defaultMicrophoneName,
+                            powerSaving: settingsValues.powerSaving,
+                            sessionPowerSaving: sessionPowerSaving)
     }
 
     private var menuActivity: MenuBarActivity {
@@ -88,6 +91,12 @@ extension AppModel {
     var menuActions: MenuBarActions {
         MenuBarActions(
             toggleDictation: { [weak self] in self?.toggleSession() },
+            setPowerSaving: { [weak self] enabled in
+                guard let self else { return }
+                var values = settingsValues
+                values.powerSaving = enabled
+                updateSettings(values)
+            },
             selectEngine: { [weak self] id in
                 guard let self else { return }
                 var values = settingsValues

@@ -236,6 +236,30 @@ struct RecordingSessionControllerTests {
         #expect(log.events == [.delivered(.copiedToClipboard)])
     }
 
+    @Test func 连续三次预览失败时停止预览并继续出最终文字() async {
+        let engine = SimulatedSpeechEngine(loadDelay: .zero, recognitionDelay: .zero)
+        await engine.failNextRecognitions(3)
+        let (rig, _) = Self.makeRig(engine: engine)
+        rig.controller.start()
+        await waitUntil(3, "第三次预览失败") { await engine.requests.count == 3 }
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(await engine.requests == [.preview, .preview, .preview])
+        #expect(rig.controller.previewText.isEmpty)
+        #expect(rig.controller.phase == .recording)
+        rig.controller.stop()
+        await waitUntil(3, "最终识别结束") { rig.controller.phase == .idle }
+        #expect(await rig.delivery.texts.count == 1)
+    }
+
+    @Test func 清理后的预览缓存不会被晚到结果重建() {
+        let context = PreviewTranscriptionContext()
+        context.advance(.init(endSample: 100, text: "合成前缀"), after: 0)
+        #expect(context.snapshot()?.endSample == 100)
+        context.discard()
+        context.advance(.init(endSample: 200, text: "合成迟到前缀"), after: 100)
+        #expect(context.snapshot() == nil)
+    }
+
     @Test func 后处理对预览和最终结果一致生效() async {
         var settings = Self.fastSettings()
         settings.textProcessing.replacements = [.init(from: "模拟", to: "仿真")]

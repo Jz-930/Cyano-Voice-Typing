@@ -35,13 +35,17 @@ public struct TranscriptionRequest: Sendable {
     /// 希望引擎偏向的专有名词，可以为空。
     public var vocabulary: [String]
     public var purpose: Purpose
+    /// 同一次录音的所有预览请求共享，最终识别不读取。
+    public var previewContext: PreviewTranscriptionContext?
 
     public init(samples: [Float], language: RecognitionLanguage = .chinese,
-                vocabulary: [String] = [], purpose: Purpose = .final) {
+                vocabulary: [String] = [], purpose: Purpose = .final,
+                previewContext: PreviewTranscriptionContext? = nil) {
         self.samples = samples
         self.language = language
         self.vocabulary = vocabulary
         self.purpose = purpose
+        self.previewContext = previewContext
     }
 
     /// 音频时长（秒）。

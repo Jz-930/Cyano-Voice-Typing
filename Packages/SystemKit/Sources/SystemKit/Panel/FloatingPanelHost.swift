@@ -39,6 +39,7 @@ public final class UserDefaultsPanelPlacementStore: PanelPlacementStore {
 ///
 /// - 在所有桌面、全屏应用之上可见；
 /// - 位置由锚点决定（`PanelAnchor`：程序坞上方、菜单栏下方正中、贴着某个矩形），默认程序坞上方；
+///   内容自己算好窗口框时（固定大小的画布，如 VoiceUI 的浮窗）改用 `setExplicitFrame`，宿主照摆，不再按锚点和拖动位置；
 /// - 可以拖动内容背景移动，松手后记住位置（按屏幕记相对位置），拖过之后优先用记住的位置，`resetPosition()` 回到锚点；
 /// - 显示器插拔、分辨率变化后自动挪回屏幕内；
 /// - 内容尺寸变化时窗口平滑变化，锚定的那条边保持不动。
@@ -60,9 +61,25 @@ public final class FloatingPanelHost {
     /// 程序自己挪窗口时不当作用户拖动来保存。
     private var isPositioning = false
     public private(set) var anchor: PanelAnchor = .default
+    /// 调用方直接指定的窗口框；有值时优先于锚点和拖动记住的位置。
+    public private(set) var explicitFrame: CGRect?
 
     public var isVisible: Bool { panel.isVisible }
     public var frame: CGRect { panel.frame }
+    /// 窗口编号（给截图和调试用）。
+    public var windowNumber: Int { panel.windowNumber }
+
+    /// 窗口是否对鼠标透明。内容里没有可点的东西时设为 true，免得透明的部分挡住下面的应用。
+    public var ignoresMouseEvents: Bool {
+        get { panel.ignoresMouseEvents }
+        set { panel.ignoresMouseEvents = newValue }
+    }
+
+    /// 能不能拖动内容背景移动窗口。默认可以；按指定窗口框摆放时不可以。
+    public var isDraggable: Bool {
+        get { panel.isMovableByWindowBackground }
+        set { panel.isMovableByWindowBackground = newValue }
+    }
 
     public init(store: PanelPlacementStore = UserDefaultsPanelPlacementStore()) {
         self.store = store
@@ -136,6 +153,27 @@ public final class FloatingPanelHost {
         reposition()
     }
 
+    /// 直接指定窗口框（全局坐标，原点在主屏左下角）。给定后宿主照这个框摆：不按锚点、不按内容尺寸、
+    /// 不用拖动记住的位置，也不往屏幕里挪（内容四周的透明留白可以伸出可见区域），同时关掉拖动。
+    /// 传 nil 回到锚点方式并恢复拖动。窗口可见时立即挪过去（不做动画）；不可见时只记下，到 `show()` 时再摆——
+    /// 改窗口框会同步触发内容布局，调用方可能正处在 SwiftUI 的更新过程中（实测在那时改会触发 AttributeGraph 断言崩溃）。
+    // TODO(实现方): 显示器插拔、分辨率变化后，指定的框可能落在屏幕外；现在要等调用方下一次重新指定。
+    public func setExplicitFrame(_ frame: CGRect?) {
+        explicitFrame = frame
+        isDraggable = frame == nil
+        if panel.isVisible { reposition() }
+    }
+
+    /// 某个矩形（如文字光标框）所在屏幕的可见区域；`rect` 为 nil 或不在任何屏幕上时用鼠标所在的屏幕。
+    public static func visibleFrame(containing rect: CGRect?) -> CGRect? {
+        if let rect {
+            // 零宽的光标框与任何矩形都不相交，用 1 点宽的框来找屏幕。
+            let probe = CGRect(x: rect.minX, y: rect.minY, width: max(rect.width, 1), height: max(rect.height, 1))
+            if let screen = NSScreen.screens.first(where: { $0.frame.intersects(probe) }) { return screen.visibleFrame }
+        }
+        return fallbackScreen()?.visibleFrame
+    }
+
     // MARK: - 位置
 
     static func screenInfos() -> [ScreenInfo] {
@@ -155,6 +193,7 @@ public final class FloatingPanelHost {
     }
 
     private func targetFrame() -> CGRect? {
+        if let explicitFrame { return explicitFrame }
         let size = currentContentSize()
         let screens = Self.screenInfos()
         // 用户拖过：用记住的位置。
@@ -198,7 +237,7 @@ public final class FloatingPanelHost {
     }
 
     private func userMoved() {
-        guard !isPositioning else { return }
+        guard !isPositioning, explicitFrame == nil else { return }
         let screens = Self.screenInfos()
         // 拖到屏幕外的部分挪回来。
         if let p = PanelGeometry.placement(for: panel.frame, screens: screens),

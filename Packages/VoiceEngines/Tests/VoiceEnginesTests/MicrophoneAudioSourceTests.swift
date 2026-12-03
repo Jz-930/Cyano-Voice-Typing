@@ -319,7 +319,8 @@ struct MicrophoneAudioSourceTests {
         #expect(result.error == .interrupted(.noAudio))
         #expect(result.samples == 0)
         #expect(hardware.captures.count == 2)
-        #expect(hardware.captures.allSatisfy(\.isClosed))
+        let allClosed = hardware.captures.allSatisfy { $0.isClosed }
+        #expect(allClosed)
     }
 
     @Test func 重新接入后有声音就接着录() async throws {

@@ -1,0 +1,56 @@
+name: CyanoEnergyHost
+options:
+  deploymentTarget:
+    macOS: "26.0"
+packages:
+  VoiceCore:
+    path: Packages/VoiceCore
+  VoiceEngines:
+    path: Packages/VoiceEngines
+  VoiceUI:
+    path: Packages/VoiceUI
+  SystemKit:
+    path: Packages/SystemKit
+targets:
+  CyanoEnergyHost:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+      - App/Sources/Integration/VoiceUIPanel.swift
+      - App/Sources/Integration/IntegrationPoints.swift
+      - Tools/core/EngineBench/Sources/EngineBench/Corpus.swift
+    dependencies:
+      - package: VoiceCore
+      - package: VoiceEngines
+      - package: VoiceUI
+        product: VoiceUI
+      - package: SystemKit
+    settings:
+      base:
+        ARCHS: arm64
+        ONLY_ACTIVE_ARCH: YES
+        SWIFT_VERSION: "6.0"
+        PRODUCT_BUNDLE_IDENTIFIER: com.cyano.voicetyping.energy-measurement
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSUIElement: YES
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/ProcessUsage.h
+        CODE_SIGNING_ALLOWED: NO
+    scheme: {}
+  CyanoHistoricalCadence:
+    type: tool
+    platform: macOS
+    sources:
+      - HistoricalCadence.swift
+      - Tools/core/EngineBench/Sources/EngineBench/Corpus.swift
+      - Tools/core/EngineBench/Sources/EngineBench/PreviewCadence.swift
+    dependencies:
+      - package: VoiceCore
+      - package: VoiceEngines
+    settings:
+      base:
+        ARCHS: arm64
+        ONLY_ACTIVE_ARCH: YES
+        SWIFT_VERSION: "6.0"
+        CODE_SIGNING_ALLOWED: NO
+    scheme: {}

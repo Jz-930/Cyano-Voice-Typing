@@ -89,8 +89,11 @@ public struct TextPostProcessor: TextPostProcessing {
 
     static func removeFillers(_ text: String) -> String {
         // 只处理独立音节或短句。保留词内音节和带感叹、疑问语气的回应。
-        let standalone = #"(?<![^\s,.;:!?，。；：！？、])(?:嗯+|呃+|额+|啊+|那个)(?=$|[\s,.;:，。；：、])[,.;:，。；：、\p{Zs}]*"#
+        let standalone = #"(?<![^\s,.;:!?，。；：！？、])(?:嗯+|呃+|额+|啊+)(?=$|[\s,.;:，。；：、])[,.;:，。；：、\p{Zs}]*"#
+        // 「那个」也能独立指代。只省略出现在分句开头、随后有停顿且有正文的情形。
+        let beforeClause = #"(?<![^\r\n,.;:!?，。；：！？、])[\p{Zs}]*那个[\p{Zs}]*[,，、][\p{Zs}]*(?=[^\s,.;:!?，。；：！？、])"#
         return text.replacingOccurrences(of: standalone, with: "", options: .regularExpression)
+            .replacingOccurrences(of: beforeClause, with: "", options: .regularExpression)
     }
 
     static func collapseRepeats(_ text: String) -> String {
@@ -113,28 +116,28 @@ public struct TextPostProcessor: TextPostProcessing {
     }()
 
     private static let abbreviations = #"(?i)(?<![a-z])(?:(?:[a-z]\.){2,}|(?:etc|mr|mrs|ms|dr|vs)\.)(?![a-z])"#
-    private static let protectedPunctuation =
-        #"(?i)[a-z][a-z0-9+.-]*://[^\s<>，。！？、；]+|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|"#
-        + #"(?<=[a-z0-9])\.(?=[a-z0-9])|(?<=[0-9])[,:](?=[0-9])|\.\.\.+|"# + abbreviations
+    private static let webAddresses =
+        #"(?i)(?<![a-z0-9._%+@-])(?:[a-z][a-z0-9+.-]*://[^\s<>"“”]+|"#
+        + #"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:xn--[a-z0-9-]+|[a-z]{2,})(?![a-z0-9-])(?::[0-9]+)?(?:[/?#][^\s<>"“”]*)?)"#
+    private static let protectedPunctuation = try? NSRegularExpression(
+        pattern: webAddresses + #"|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|"#
+            + #"(?<=[a-z0-9])\.(?=[a-z0-9])|(?<=[0-9])[,:](?=[0-9])|\.\.\.+|"# + abbreviations
+    )
 
     static func adjustPunctuation(_ text: String, style: TextPunctuationStyle) -> String {
-        switch style {
-        case .keep: return text
-        case .halfWidth: return String(text.map { halfWidth[$0] ?? $0 })
-        case .fullWidth:
-            let regex = try? NSRegularExpression(pattern: protectedPunctuation)
-            let matches = regex?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
-            var end = text.startIndex
-            var output = ""
-            for match in matches {
-                guard let range = Range(match.range, in: text) else { continue }
-                output.append(contentsOf: text[end..<range.lowerBound].map { fullWidth[$0] ?? $0 })
-                output.append(contentsOf: text[range])
-                end = range.upperBound
-            }
-            output.append(contentsOf: text[end...].map { fullWidth[$0] ?? $0 })
-            return output
+        guard style != .keep else { return text }
+        let mapping = style == .halfWidth ? halfWidth : fullWidth
+        let matches = protectedPunctuation?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
+        var end = text.startIndex
+        var output = ""
+        for match in matches {
+            guard let range = Range(match.range, in: text) else { continue }
+            output.append(contentsOf: text[end..<range.lowerBound].map { mapping[$0] ?? $0 })
+            output.append(contentsOf: text[range])
+            end = range.upperBound
         }
+        output.append(contentsOf: text[end...].map { mapping[$0] ?? $0 })
+        return output
     }
 
     static func dropTrailingPeriod(_ text: String) -> String {

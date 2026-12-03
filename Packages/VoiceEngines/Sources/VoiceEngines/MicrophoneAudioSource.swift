@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreAudio
+import Darwin
 import Foundation
 import VoiceCore
 
@@ -10,10 +11,10 @@ public actor MicrophoneAudioSource: AudioSource {
 
     private var selectedID: String?
     private var capture: Capture?
-    private var recording: (id: UUID, writer: AsyncThrowingStream<AudioChunk, Error>.Continuation)?
-    private var meter: (id: UUID, writer: AsyncStream<Float>.Continuation)?
-    private var pendingSamples: [Float] = []
+    private var recording: Recording?
+    private var meter: (id: UUID, writer: AsyncStream<Float>.Continuation, converter: MicrophonePCMConverter)?
     private static let chunkSize = SpeechAudio.sampleRate / 10
+    private static let tailDrainTimeout = Duration.milliseconds(500)
 
     public init(inputDeviceID: String? = nil) { selectedID = inputDeviceID }
 
@@ -32,45 +33,52 @@ public actor MicrophoneAudioSource: AudioSource {
 
     public func start() async throws -> AsyncThrowingStream<AudioChunk, Error> {
         guard recording == nil else { throw AudioSourceError.deviceUnavailable("已有录音进行中") }
-        let wasMonitoring = capture != nil
+        let startTime = mach_absolute_time()
         let session = try openCapture()
-        if wasMonitoring {
-            // 先消化设置页缓冲，避免上一刻的音频进新会话。
-            do {
-                try drain(session)
-                pendingSamples.removeAll()
-                session.converter.reset()
-            } catch {
-                closeCapture(drainBuffers: false)
-                stopMeter()
-                throw AudioSourceError.deviceUnavailable("无法开始新的音频会话")
-            }
+        guard let pcm = MicrophoneRecordingPCM(format: session.format, start: startTime) else {
+            if meter == nil { closeCapture() }
+            throw AudioSourceError.deviceUnavailable("无法转换输入音频格式")
         }
 
         let id = UUID()
         let (stream, writer) = AsyncThrowingStream<AudioChunk, Error>.makeStream(bufferingPolicy: .bufferingOldest(64))
         writer.onTermination = { [weak self] _ in
-            Task { await self?.stopRecording(id: id) }
+            Task { await self?.abandonRecording(id: id) }
         }
-        recording = (id, writer)
+        recording = Recording(id: id, writer: writer, pcm: pcm)
         return stream
     }
 
     public func stop() async {
-        guard let recording else { return }
-        stopRecording(id: recording.id)
+        guard let recording, let capture else { return }
+        if recording.pcm.end == nil {
+            recording.pcm.stop(at: mach_absolute_time())
+            let id = recording.id
+            recording.timeout = Task { [weak self] in
+                do { try await Task.sleep(for: Self.tailDrainTimeout) } catch { return }
+                await self?.tailDrainTimedOut(id: id)
+            }
+        }
+        await withCheckedContinuation { completion in
+            recording.completions.append(completion)
+            consume(id: capture.id)
+        }
     }
 
     /// 仅在设置页显式请求时开始监测。消费任务取消时停止，只输出电平。
     public func inputLevels() throws -> AsyncStream<Float> {
-        _ = try openCapture()
+        let capture = try openCapture()
+        guard let converter = MicrophonePCMConverter(inputFormat: capture.format) else {
+            if recording == nil, meter == nil { closeCapture() }
+            throw AudioSourceError.deviceUnavailable("无法监测输入音频格式")
+        }
         let id = UUID()
         let (stream, writer) = AsyncStream<Float>.makeStream(bufferingPolicy: .bufferingNewest(1))
         writer.onTermination = { [weak self] _ in
             Task { await self?.stopMeter(id: id) }
         }
         let previous = meter
-        meter = (id, writer)
+        meter = (id, writer, converter)
         previous?.writer.finish()
         return stream
     }
@@ -95,8 +103,7 @@ public actor MicrophoneAudioSource: AudioSource {
         let hardware = input.inputFormat(forBus: 0)
         let format = input.outputFormat(forBus: 0)
         guard hardware.sampleRate > 0, hardware.channelCount > 0, format.sampleRate > 0, format.channelCount > 0,
-              let queue = MicrophonePCMQueue(format: format),
-              let converter = MicrophonePCMConverter(inputFormat: format) else {
+              let queue = MicrophonePCMQueue(format: format) else {
             throw AudioSourceError.deviceUnavailable("无可用的输入音频格式")
         }
 
@@ -108,7 +115,7 @@ public actor MicrophoneAudioSource: AudioSource {
         }
         signal.activate()
         let session = Capture(id: id, device: device, engine: engine, input: input, queue: queue,
-                              converter: converter, signal: signal, notifications: notifications)
+                              format: format, signal: signal, notifications: notifications)
         capture = session
 
         session.observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
@@ -141,8 +148,8 @@ public actor MicrophoneAudioSource: AudioSource {
     // 系统的音频线程只借出 PCM，回调不继承采集 actor 的隔离。
     nonisolated static func makeTap(queue: MicrophonePCMQueue, signal: any DispatchSourceUserDataAdd)
         -> @Sendable (AVAudioPCMBuffer, AVAudioTime) -> Void {
-        { buffer, _ in
-            queue.append(buffer)
+        { buffer, time in
+            queue.append(buffer, hostTime: time.isHostTimeValid ? time.hostTime : nil)
             signal.add(data: 1)
         }
     }
@@ -164,6 +171,10 @@ public actor MicrophoneAudioSource: AudioSource {
         guard let capture, capture.id == id else { return }
         do {
             try drain(capture)
+            if let recording, recording.pcm.reachedEnd {
+                try emit(recording.pcm.flush(), for: recording, flush: true)
+                finishRecording()
+            }
         } catch {
             closeCapture(error: .interrupted("音频采集未能连续完成"), drainBuffers: false)
             stopMeter()
@@ -171,52 +182,62 @@ public actor MicrophoneAudioSource: AudioSource {
     }
 
     private func drain(_ capture: Capture) throws {
-        try capture.queue.drain { input in
-            try emit(capture.converter.convert(input))
+        try capture.queue.drain { input, time in
+            if let meter {
+                // 录音接下来可能在原槽位裁切，电平先读完整的输入块。
+                let samples = try meter.converter.convert(input)
+                if !samples.isEmpty { meter.writer.yield(AudioChunk(samples: samples).level) }
+            }
+            if let recording {
+                try emit(recording.pcm.convert(input, at: time), for: recording)
+            }
         }
         if capture.queue.overflow.load(ordering: .acquiring) {
             throw AudioSourceError.interrupted("音频采集缓冲已满")
         }
     }
 
-    private func emit(_ samples: [Float], flush: Bool = false) throws {
-        pendingSamples.append(contentsOf: samples)
+    private func emit(_ samples: [Float], for recording: Recording, flush: Bool = false) throws {
+        recording.pendingSamples.append(contentsOf: samples)
         var offset = 0
-        while pendingSamples.count - offset >= Self.chunkSize || (flush && offset < pendingSamples.count) {
-            let end = min(offset + Self.chunkSize, pendingSamples.count)
-            let chunk = AudioChunk(samples: Array(pendingSamples[offset..<end]))
-            if let meter { meter.writer.yield(chunk.level) }
-            if let recording, case .dropped = recording.writer.yield(chunk) {
+        while recording.pendingSamples.count - offset >= Self.chunkSize || (flush && offset < recording.pendingSamples.count) {
+            let end = min(offset + Self.chunkSize, recording.pendingSamples.count)
+            let chunk = AudioChunk(samples: Array(recording.pendingSamples[offset..<end]))
+            if case .dropped = recording.writer.yield(chunk) {
                 throw AudioSourceError.interrupted("音频会话处理缓冲已满")
             }
             offset = end
         }
-        if offset > 0 { pendingSamples.removeFirst(offset) }
+        if offset > 0 { recording.pendingSamples.removeFirst(offset) }
     }
 
-    private func stopRecording(id: UUID) {
+    private func tailDrainTimedOut(id: UUID) {
+        guard let capture, recording?.id == id else { return }
+        consume(id: capture.id)
         guard recording?.id == id else { return }
-        guard let capture, meter != nil else {
-            closeCapture()
-            return
-        }
-        do {
-            try drain(capture)
-            try emit(capture.converter.convert(nil), flush: true)
-            recording?.writer.finish()
-            recording = nil
-            capture.converter.reset()
-        } catch {
-            closeCapture(error: .interrupted("音频采集未能连续完成"), drainBuffers: false)
-            stopMeter()
-        }
+        closeCapture(error: .interrupted("未能收到完整尾音"))
+        stopMeter()
+    }
+
+    private func abandonRecording(id: UUID) {
+        guard recording?.id == id else { return }
+        finishRecording()
+    }
+
+    private func finishRecording(error: AudioSourceError? = nil) {
+        guard let recording else { return }
+        self.recording = nil
+        recording.timeout?.cancel()
+        if meter == nil { closeCapture(drainBuffers: false) }
+        recording.writer.finish(throwing: error)
+        recording.completions.forEach { $0.resume() }
     }
 
     private func stopMeter(id: UUID? = nil) {
         guard let meter, id == nil || meter.id == id else { return }
         self.meter = nil
         meter.writer.finish()
-        if recording == nil { closeCapture() }
+        if recording == nil { closeCapture(drainBuffers: false) }
     }
 
     private func closeCapture(error: AudioSourceError? = nil, drainBuffers: Bool = true) {
@@ -225,18 +246,30 @@ public actor MicrophoneAudioSource: AudioSource {
         capture.close()
 
         var failure = error
-        if drainBuffers {
+        if drainBuffers, let recording {
             do {
                 try drain(capture)
-                try emit(capture.converter.convert(nil), flush: true)
+                try emit(recording.pcm.flush(), for: recording, flush: true)
             } catch {
                 failure = failure ?? .interrupted("无法完成音频转换")
             }
         }
-        let previous = recording
-        recording = nil
-        pendingSamples.removeAll()
-        previous?.writer.finish(throwing: failure)
+        finishRecording(error: failure)
+    }
+
+    private final class Recording {
+        let id: UUID
+        let writer: AsyncThrowingStream<AudioChunk, Error>.Continuation
+        var pcm: MicrophoneRecordingPCM
+        var pendingSamples: [Float] = []
+        var timeout: Task<Void, Never>?
+        var completions: [CheckedContinuation<Void, Never>] = []
+
+        init(id: UUID, writer: AsyncThrowingStream<AudioChunk, Error>.Continuation, pcm: MicrophoneRecordingPCM) {
+            self.id = id
+            self.writer = writer
+            self.pcm = pcm
+        }
     }
 
     private final class Capture {
@@ -245,7 +278,7 @@ public actor MicrophoneAudioSource: AudioSource {
         let engine: AVAudioEngine
         let input: AVAudioInputNode
         let queue: MicrophonePCMQueue
-        let converter: MicrophonePCMConverter
+        let format: AVAudioFormat
         let signal: any DispatchSourceUserDataAdd
         let notifications: DispatchQueue
         private var isClosed = false
@@ -254,14 +287,14 @@ public actor MicrophoneAudioSource: AudioSource {
         var selectors: [AudioObjectPropertySelector] = []
 
         init(id: UUID, device: MicrophoneDevices.Device, engine: AVAudioEngine, input: AVAudioInputNode,
-             queue: MicrophonePCMQueue, converter: MicrophonePCMConverter, signal: any DispatchSourceUserDataAdd,
+             queue: MicrophonePCMQueue, format: AVAudioFormat, signal: any DispatchSourceUserDataAdd,
              notifications: DispatchQueue) {
             self.id = id
             self.device = device
             self.engine = engine
             self.input = input
             self.queue = queue
-            self.converter = converter
+            self.format = format
             self.signal = signal
             self.notifications = notifications
         }

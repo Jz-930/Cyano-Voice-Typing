@@ -15,17 +15,26 @@ public struct HUDState: Equatable, Sendable {
     /// 预览文字。只显示，不输入。聆听和处理中都用它。
     public var previewText: String
     public var model: HUDModelStatus
-    /// 输入音量，0…1。只影响圆点里细环的幅度。
+    /// 输入音量，0…1（均方根电平）。普通模式影响圆点里细环的幅度，省电模式驱动音量条。
+    /// 界面按 `HUDLevel` 分档显示，档位不变时不重绘。
     public var inputLevel: Double
     /// 浮窗摆在哪里（窗口由系统线的宿主摆，这里只决定画法：对齐、朝哪边长、哪个角朝圆点）。
     public var placement: HUDPlacement
+    /// 省电模式：这一次听写不出预览。为 true 时聆听期间显示麦克风、"正在听"和一组音量条，
+    /// `previewText` 不显示；结束后照常"正在识别…"再送达。传这一次听写开始时的值，录音中途用户改了设置也不变。
+    public var powerSaving: Bool
+    /// 麦克风是否已真正开始收音（设备出了第一块声音）。按下快捷键到设备就绪之间为 false。
+    /// 只影响省电模式的麦克风图形：没开始时淡一些，开始后变实。普通模式不看它。
+    public var captureStarted: Bool
 
     public init(phase: HUDPhase = .hidden,
                 previewText: String = "",
                 copyReason: HUDCopyReason = .standard,
                 model: HUDModelStatus = .ready,
                 inputLevel: Double = 0,
-                placement: HUDPlacement = .caretBelow)
+                placement: HUDPlacement = .caretBelow,
+                powerSaving: Bool = false,
+                captureStarted: Bool = true)
     {
         self.phase = phase
         self.copyReason = copyReason
@@ -33,6 +42,15 @@ public struct HUDState: Equatable, Sendable {
         self.model = model
         self.inputLevel = inputLevel
         self.placement = placement
+        self.powerSaving = powerSaving
+        self.captureStarted = captureStarted
+    }
+
+    /// 除了音量以外是否都一样。
+    func matchesIgnoringLevel(_ other: HUDState) -> Bool {
+        var a = self
+        a.inputLevel = other.inputLevel
+        return a == other
     }
 
     public static let hidden = HUDState()

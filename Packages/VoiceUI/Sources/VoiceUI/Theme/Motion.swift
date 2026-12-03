@@ -65,9 +65,22 @@ public enum HUDMotion {
     /// "已复制"提示停留多久再收起（样张未写，自定；出错不自动消失）。
     public static let copiedHold: Double = 2.4
 
-    // 循环动效
-    /// 聆听中细环呼吸：2.4 秒一个来回，0.8↔1 倍、不透明度 0.7↔1。
-    public static let breathePeriod: Double = 2.4
+    // 跟着音量动（0.2 起：只在音量档位变了时动，安静时停住，不再逐帧呼吸）
+    /// 安静时细环停在这个样子：0.1.1 呼吸的中间值（当时在 0.8↔1 倍、不透明度 0.7↔1 之间来回）。
+    public static let quietRingScale: CGFloat = 0.9
+    public static let quietRingOpacity: Double = 0.85
+    /// 音量上来时细环、音量条跟手：和 0.1.1 细环同一条弹簧。
+    public static let levelFollow = Animation.spring(response: 0.16, dampingFraction: 0.62)
+    /// 声音停了：慢慢落回安静的样子再停住，不是一下子掉下去。
+    public static let levelSettle = MotionSpec(0.6, 0.25, 0.1, 0.25, 1)
+    /// 省电模式的麦克风从"还没开始收音"变成"已在收音"：淡变。
+    public static let captureStart = MotionSpec.easeOut(0.2)
+
+    // 循环动效（每种都有刷新率上限，见 `HUDFrameLoop`）
+    /// 慢的循环（加载环、光带）每秒最多刷新 30 次。
+    public static let slowLoopFrameRate: Double = 30
+    /// 快的循环（处理中旋转弧）每秒最多刷新 60 次。
+    public static let fastLoopFrameRate: Double = 60
     /// 说话时细环随音量放大到最多 1.25 倍、线宽到 2.5。
     public static let talkMaxScale: CGFloat = 1.25
     public static let talkMinScale: CGFloat = 0.85

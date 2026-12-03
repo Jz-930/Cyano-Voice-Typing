@@ -27,6 +27,7 @@ public struct HUDView: View {
             if shown.isVisible {
                 HUDBody(presentation: shown,
                         level: model.state.inputLevel,
+                        captureStarted: model.state.captureStarted,
                         freshStart: freshStart,
                         actions: model.actions)
                     .transition(appearTransition(placement))
@@ -43,6 +44,9 @@ public struct HUDView: View {
     /// 带着这次衔接对应的时长和曲线换到新画面。
     private func apply(_ new: HUDPresentation) {
         let transition = HUDTransition.between(shown, new)
+        if let line = Self.announcement(from: shown, to: new) {
+            AccessibilityNotification.Announcement(line).post()
+        }
         var newFresh = freshStart
         if case let .preview(text) = new.card {
             let old: String = if case let .preview(was) = shown.card { was } else { "" }
@@ -100,11 +104,20 @@ public struct HUDView: View {
         }
     }
 
+    /// 阶段变了时让旁白念一句（出现、加载好、开始处理、送达、出错）。只在圆点里的图形换了时念：
+    /// 音量变化、出字、加载进度都不念，免得旁白一直在说话。旁白没开时系统会忽略。
+    static func announcement(from old: HUDPresentation, to new: HUDPresentation) -> String? {
+        guard new.isVisible, !old.isVisible || old.glyph != new.glyph else { return nil }
+        let line = accessibilityLabel(for: new)
+        return line.isEmpty ? nil : line
+    }
+
     static func accessibilityLabel(for presentation: HUDPresentation) -> String {
         guard presentation.isVisible else { return "" }
         switch presentation.glyph {
         case .loadingRing: return Strings.HUD.a11yLoading
         case .listeningRing: return Strings.HUD.a11yListening
+        case .microphone: return Strings.HUD.a11yListeningPowerSaving
         case .spinner: return Strings.HUD.a11yProcessing
         case .check: return Strings.HUD.a11yTyped
         case .clipboard: return Strings.HUD.copied + presentation.copyReason.hint
@@ -120,6 +133,7 @@ public struct HUDView: View {
 struct HUDBody: View {
     let presentation: HUDPresentation
     let level: Double
+    var captureStarted = true
     let freshStart: Int
     let actions: HUDActions
 
@@ -131,10 +145,10 @@ struct HUDBody: View {
         let up = presentation.placement.growsUpward
         GlassEffectContainer(spacing: HUDMetrics.dotCardSpacing) {
             HStack(alignment: up ? .bottom : .top, spacing: HUDMetrics.dotCardSpacing) {
-                HUDDot(glyph: presentation.glyph, level: level, namespace: glass)
+                HUDDot(glyph: presentation.glyph, level: level, captureStarted: captureStarted, namespace: glass)
                 if let card = presentation.card {
                     HUDCard(content: card, freshStart: freshStart, copyReason: presentation.copyReason,
-                            growsUpward: up, actions: actions, namespace: glass)
+                            growsUpward: up, actions: actions, namespace: glass, level: level)
                         .transition(cardTransition(anchor: up ? .bottomLeading : .topLeading))
                 }
             }

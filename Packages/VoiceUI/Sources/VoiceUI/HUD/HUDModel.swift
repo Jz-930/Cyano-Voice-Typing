@@ -29,7 +29,11 @@ public final class HUDModel {
     }
 
     /// 换成新状态。只有音量变化时不打断已排好的自动收起。
+    ///
+    /// 省电：只有音量变了、而且变化在界面上看不出来（`HUDLevel` 的档位没变）时直接返回，
+    /// 不改 `state`、不触发任何重绘。所以 `state.inputLevel` 是最近一次"显示出来的"音量，App 可以每块音频都传。
     public func update(_ new: HUDState) {
+        if new.matchesIgnoringLevel(state), !HUDLevel.needsRedraw(from: state.inputLevel, to: new.inputLevel) { return }
         let before = HUDPresentation(state)
         let after = HUDPresentation(new)
         state = new

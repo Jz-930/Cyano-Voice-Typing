@@ -8,6 +8,8 @@ struct HUDCard: View {
     let growsUpward: Bool
     let actions: HUDActions
     var namespace: Namespace.ID?
+    /// 省电模式的音量条用：当前音量（0…1）。
+    var level: Double = 0
 
     @ReducedMotion private var reduceMotion
     @Environment(\.voiceUIMotionScale) private var motionScale
@@ -40,6 +42,8 @@ struct HUDCard: View {
                     case let .failure(failure):
                         message(title: Self.title(for: failure), detail: Self.detail(for: failure), separator: " · ")
                             .transition(crossfade)
+                    case .capture:
+                        capture.transition(crossfade)
                     case .preview, .processing:
                         recognizing.transition(crossfade)
                     }
@@ -85,6 +89,20 @@ struct HUDCard: View {
                                       bottomTrailingRadius: r,
                                       topTrailingRadius: r,
                                       style: .continuous)
+    }
+
+    /// 省电模式的收音反馈："正在听"加三根音量条。安静时音量条落回最低并停住，"正在听"一直在。
+    private var capture: some View {
+        HStack(spacing: HUDMetrics.captureSpacing) {
+            Text(Strings.HUD.listening)
+                .font(Typography.status)
+                .foregroundStyle(Palette.HUDInk.primary)
+                .lineLimit(1)
+                .fixedSize()
+            HUDLevelBars(level: level)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Strings.HUD.a11yListeningPowerSaving)
     }
 
     /// 没有预览就进了处理：给一句"正在识别…"。
@@ -185,5 +203,36 @@ private struct TightLabelStyle: LabelStyle {
             configuration.icon.font(.system(size: 11, weight: .semibold))
             configuration.title
         }
+    }
+}
+
+/// 省电模式的音量条：三根细胶囊，跟着真实音量分档升降。
+///
+/// 只在档位变了时动：说话时跟手弹到新高度、亮成墨绿；声音停了慢慢落回最低、转灰，然后停住不再重绘。
+struct HUDLevelBars: View {
+    let level: Double
+    @ReducedMotion private var reduceMotion
+    @Environment(\.voiceUIMotionScale) private var motionScale
+
+    var body: some View {
+        let steps = HUDLevel.barLevels(level)
+        let quiet = steps.allSatisfy { $0 == 0 }
+        HStack(alignment: .center, spacing: HUDMetrics.barSpacing) {
+            ForEach(steps.indices, id: \.self) { i in
+                Capsule()
+                    .fill(steps[i] > 0 ? Palette.accent : Palette.HUDInk.tertiary)
+                    .frame(width: HUDMetrics.barWidth, height: Self.height(step: steps[i]))
+            }
+        }
+        .frame(height: HUDMetrics.barMaxHeight)
+        .animation(reduceMotion ? nil : quiet ? HUDMotion.levelSettle.animation(scale: motionScale) : HUDMotion.levelFollow,
+                   value: steps)
+        .accessibilityHidden(true)
+    }
+
+    /// 某一档的高度：0 档是最低的 4，满档 14。
+    static func height(step: Int) -> CGFloat {
+        let t = CGFloat(min(max(step, 0), HUDLevel.barSteps)) / CGFloat(HUDLevel.barSteps)
+        return HUDMetrics.barMinHeight + (HUDMetrics.barMaxHeight - HUDMetrics.barMinHeight) * t
     }
 }

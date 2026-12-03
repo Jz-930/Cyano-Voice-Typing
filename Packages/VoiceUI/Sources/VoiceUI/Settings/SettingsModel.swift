@@ -130,6 +130,8 @@ public struct SettingsValues: Equatable, Sendable {
     public var selectedEngineID: String
     /// 模型闲置多久后释放内存。
     public var modelIdleRelease: ModelIdleRelease
+    /// 省电模式：录音时不出预览（只显示收音情况），说完后一次出字。新安装默认关。和菜单里的开关是同一个值。
+    public var powerSaving: Bool
     public var hotkeys: HotkeySettings
     /// nil 表示跟随系统默认输入设备。
     public var microphoneID: String?
@@ -143,8 +145,10 @@ public struct SettingsValues: Equatable, Sendable {
                 modelIdleRelease: ModelIdleRelease = .default,
                 hotkeys: HotkeySettings = .default,
                 microphoneID: String? = nil,
-                text: TextProcessingSettings = TextProcessingSettings())
+                text: TextProcessingSettings = TextProcessingSettings(),
+                powerSaving: Bool = false)
     {
+        self.powerSaving = powerSaving
         self.hudPosition = hudPosition
         self.temporaryClipboardOnly = temporaryClipboardOnly
         self.launchAtLogin = launchAtLogin

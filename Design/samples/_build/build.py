@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""生成 C-01 三套视觉方向样张：Design/samples/{a,b,c}/index.html。
+"""生成视觉样张：Design/samples/c/index.html（方向 C · 光标气泡，用户选定的方向）。
 
-三套共用同一套液态玻璃材质、Cyano 色板、菜单、设置窗口和首次引导，
-差别只在浮窗的位置、形态、展开收起方式和动效。
-每个输出文件自包含，不引用外部资源。改样张请改本脚本后重新运行：
+样张包含浮窗、菜单、设置窗口、首次引导和规格，用同一套液态玻璃材质和 Cyano 色板。
+输出文件自包含，不引用外部资源。改样张请改本脚本后重新运行：
 
     python3 Design/samples/_build/build.py
 """
@@ -623,164 +622,7 @@ __COMMONJS__
 </html>
 """
 
-# ================================================================ 三个方向
-A = dict(
-    key='A', out='a', title='方向 A · 程序坞胶囊',
-    h1='方向 A · 程序坞胶囊',
-    pos='像系统自带的听写：屏幕底部一颗玻璃胶囊，没字时只有指甲盖大。',
-    why='浮窗在程序坞上方居中。还没说话时只是一颗 36 点高的小胶囊，里面四根青绿声波；开口后向两侧展开成一行大字，超过一行长成两行的圆角块，再长只留最后两行、上沿淡出。处理中声波收成旋转的弧、文字转灰并有一道光扫过；完成后弧变对勾、胶囊缩回再淡出。动效气质：稳、轻微回弹，和系统控件一致。',
-    hud_note='位置：当前屏幕底部、程序坞上方 12 点居中。不抢焦点，不接收键盘；只有出错时的按钮可以点。',
-    menu_note='图标是本项目标志的菜单栏模板图标（C 形托架），随菜单栏明暗着色；录音中反白成实心胶囊，加载中变淡，出错旁边加感叹号。',
-    notch_in_menubar=False,
-    mb_idle=MB_ICON,
-    mb_load=f'<span style="opacity:.4;display:flex">{MB_ICON}</span>',
-    mb_rec=f'<span class="recpill">{MB_ICON}</span>',
-    mb_err=MB_ICON + '<b style="font:600 11px var(--font);margin-left:-2px">!</b>',
-    css=r"""
-:root { --t-size: 180ms; --e-size: cubic-bezier(.25,.8,.3,1); }
-.hud.A { left: 50%; bottom: 30px; translate: -50% 0; border-radius: 22px; overflow: hidden; }
-.A .in { display: flex; align-items: center; gap: 10px; height: 100%; padding: 10.5px 16px 10.5px 12px; }
-.A.tiny { border-radius: 18px; } .A.tiny .in { padding: 10px 14px; }
-.A.multi .in { align-items: flex-end; padding: 11px 16px 11px 12px; }
-.A.multi .b { width: 470px; } .A.multi .g { height: 23px; }
-.A .x { margin-left: 4px; }
-.A.live { transition: width var(--t-size) var(--e-size), height var(--t-size) var(--e-size), border-radius var(--t-size) var(--e-size); }
-.A.enter { animation: aIn 260ms cubic-bezier(.2,.9,.3,1.15) both; }
-@keyframes aIn { from { opacity: 0; scale: .7; filter: blur(6px); } }
-.A.leave { animation: aOut 200ms cubic-bezier(.4,0,1,1) both; }
-@keyframes aOut { to { opacity: 0; scale: .85; filter: blur(4px); } }
-.docwin.a { left: 22px; top: 16px; width: 56%; height: 112px; }
-.dock.glass { }
-.screen .dock { height: 64px; width: 54%; border-radius: 20px; bottom: 8px; }
-.screen .hud.A { bottom: 84px; }
-.screen .docwin.a { left: 120px; top: 70px; width: 820px; height: 540px; }
-""",
-    js=r"""
-const TARGET = '.never', XF = '.in';
-const NOTES = {
-  loading: '已在录音；灰色声波依次亮起表示模型还在加载，就绪后自动补送，开头不丢。',
-  idle: '只是一颗小胶囊：四根青绿声波轻轻呼吸，没有字、没有计时。',
-  preview: '开口后向两侧展开成一行 17 点大字；预览只在这里显示，不输入。',
-  long: '超过一行长成两行圆角块，只留最后两行，上沿淡出。',
-  processing: '再按一次立刻切换：声波收成旋转的弧，文字转灰、光带扫过；先收约 1 秒尾音。',
-  done: '弧变对勾，胶囊缩回小胶囊，停 0.6 秒后淡出。',
-  copied: '文字无法直接输入时改为复制，提示用 ⌘V 粘贴。',
-  error: '录音保留，点"重试"不用重说；× 丢弃这段录音。不会自动消失。',
-  mic: '已录部分保留；可重试，或去菜单换麦克风。'
-};
-function HUD(s, o) {
-  const t = o.text ?? (s === 'long' ? LONG : SHORT);
-  const wrap = (cls, g, b, x) => ({ cls, html: `<div class="in glass-in"><div class="g">${g}</div>${b ? `<div class="b">${b}</div>` : ''}${x ? `<div class="x">${x}</div>` : ''}</div>` });
-  const many = t.length > 26;
-  const txt = (inner) => many ? `<div class="clip2 pv"><div>${inner}</div></div>` : `<span class="pv">${inner}</span>`;
-  switch (s) {
-    case 'loading': return wrap('glass tiny', bars('load'), `<span class="st2">加载中 ${o.pct ?? 62}%</span>`);
-    case 'idle': return wrap('glass tiny', bars('quiet'));
-    case 'preview': case 'long': return wrap('glass' + (many ? ' multi' : ''), bars(''), txt(fresh(t)));
-    case 'processing': return wrap('glass' + (many ? ' multi' : ''), arc, txt(`<span class="shimmer">${t}</span>`));
-    case 'done': return wrap('glass tiny', `<span class="pop" style="color:var(--accent)">${ICON.check}</span>`, '<span class="st">已输入</span>');
-    case 'copied': return wrap('glass', ICON.clip, '<span class="st">已复制</span><span class="st2">，按 ⌘V 粘贴</span>');
-    case 'error': return wrap('glass', ICON.alert, '<span class="st">识别失败</span><span class="st2"> · 录音已保留</span>', `<button class="kbtn">${ICON.retry}重试</button><button class="kbtn icon">${ICON.x}</button>`);
-    case 'mic': return wrap('glass', ICON.micoff, '<span class="st">麦克风断开</span><span class="st2"> · 已保留 0:09</span>', `<button class="kbtn">${ICON.retry}重试</button>`);
-  }
-}
-const DESK = (inner) => `<div class="docwin a"><i></i><i></i><i></i></div><div class="dock glass"></div>${inner}`;
-const EXTRA_TILES = () => '';
-""",
-    sizes=[('小胶囊（无字、加载、完成）', '高 36，圆角 18，宽随内容（无字时约 70）'), ('一行预览', '高 44，圆角 22，宽随文字，最宽 560'),
-           ('两行预览', '高 68，圆角 22，宽 560'), ('位置', '程序坞上方 12，屏幕水平居中'), ('声波', '4 根 3×16，间距 2.5，青绿')],
-    motion=[('出现（按下快捷键）', '260ms', 'cubic-bezier(.2,.9,.3,1.15)', '从 0.7 倍放大、去模糊、淡入，带一点回弹'),
-            ('加载 → 聆听', '180ms', 'cubic-bezier(.25,.8,.3,1)', '灰色声波变青绿并开始呼吸，"加载中"交叉淡出，胶囊收窄'),
-            ('无字 → 有字', '180ms', '同上', '胶囊从中心向两侧展开到文字宽度，内容交叉淡入'),
-            ('每出一个字', '0ms 出字 + 140ms', 'ease-out', '字立刻上屏，只做 25%→100% 透明度；宽度 180ms 跟上'),
-            ('一行 → 两行', '180ms', '同上', '高 44→68，宽定格 560；最早的一行从上沿淡出'),
-            ('聆听 → 处理', '180ms', '同上', '声波交叉淡成旋转弧（0.8s 一圈），文字转灰并有光带扫过（1.4s 一次）'),
-            ('处理 → 完成', '180ms + 300ms', '同上；对勾 cubic-bezier(.2,1.4,.4,1)', '胶囊收回小胶囊，对勾弹出'),
-            ('完成 → 消失', '停 600ms 后 200ms', 'cubic-bezier(.4,0,1,1)', '缩到 0.85 倍、模糊、淡出'),
-            ('出错 / 麦克风中断', '180ms', '同"无字 → 有字"', '展开露出按钮；不自动消失，Esc 或点 × 收起')],
-)
-
-B = dict(
-    key='B', out='b', title='方向 B · 顶部细条',
-    h1='方向 B · 顶部细条',
-    pos='菜单栏下方正中的一条玻璃，永远只占一行。',
-    why='浮窗悬在屏幕顶部正中、菜单栏下方 8 点，是一颗独立的玻璃胶囊，不和摄像头开孔相连。还没说话时只有 30 点高、约 120 点宽；开口后左右对称拉宽成一行 17 点大字，再长也不换行，旧字向左滚走、左沿淡出。底边一根 2 点细线专门表达进度：加载时是灰色进度，处理中是青绿光带来回扫。完成后向上收起。动效气质：干脆、精确，只做水平方向的伸缩。',
-    hud_note='位置：屏幕顶部正中、菜单栏下方 8 点，有没有摄像头开孔都一样。不抢焦点，不接收键盘；只有出错时的按钮可以点。',
-    menu_note='图标是本项目标志的菜单栏模板图标（C 形托架），随菜单栏明暗着色；录音中反白成实心胶囊，加载中变淡，出错旁边加感叹号。',
-    notch_in_menubar=False,
-    mb_idle=MB_ICON,
-    mb_load=f'<span style="opacity:.4;display:flex">{MB_ICON}</span>',
-    mb_rec=f'<span class="recpill">{MB_ICON}</span>',
-    mb_err=MB_ICON + '<b style="font:600 11px var(--font);margin-left:-2px">!</b>',
-    css=r"""
-:root { --t-size: 160ms; --e-size: cubic-bezier(.3,0,.2,1); }
-.hud.B { left: 50%; top: 32px; translate: -50% 0; border-radius: 20px; overflow: hidden; transform-origin: 50% 0; }
-.B .in { display: flex; align-items: center; justify-content: center; gap: 10px; height: 100%; min-height: 40px; padding: 0 18px 0 14px; }
-.B.tiny { border-radius: 15px; }
-.B.tiny .in { min-height: 30px; min-width: 120px; padding: 0 16px; }
-.B .b.tk { width: 470px; }
-.B .rail { position: absolute; left: 14px; right: 14px; bottom: 0; height: 2px; border-radius: 1px; overflow: hidden; }
-.B .rail i { position: absolute; top: 0; bottom: 0; left: 0; background: var(--accent); }
-.B .rail.load i { background: var(--ink3); transition: width .12s linear; }
-.B .rail.busy i { width: 30%; animation: sweep 900ms cubic-bezier(.45,0,.55,1) infinite alternate; }
-@keyframes sweep { from { left: 0; } to { left: 70%; } }
-.B .rail.full i { width: 100%; }
-.B.live { transition: width var(--t-size) var(--e-size), height var(--t-size) var(--e-size); }
-.B.enter { animation: bIn 220ms cubic-bezier(.3,0,.2,1) both; }
-@keyframes bIn { from { opacity: 0; transform: translateY(-8px) scaleX(.35); } }
-.B.leave { animation: bOut 180ms cubic-bezier(.4,0,1,1) both; }
-@keyframes bOut { to { opacity: 0; transform: translateY(-6px) scaleX(.35); } }
-.mbar.b { background: var(--glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
-.docwin.b { left: 8%; right: 8%; top: 96px; height: 120px; }
-.screen .mbar.b { height: 24px; }
-.screen .hud.B { top: 32px; }
-.screen .docwin.b { left: 200px; right: 200px; top: 160px; height: 600px; }
-""",
-    js=r"""
-const TARGET = '.never', XF = '.in';
-const NOTES = {
-  loading: '已在录音；灰色声波加底边灰色进度线表示模型还在加载，就绪后自动补送。',
-  idle: '菜单栏下方一颗 30 点高的小胶囊，四根青绿声波轻轻呼吸。',
-  preview: '左右对称拉宽成一行 17 点大字；预览只在这里显示，不输入。',
-  long: '永远一行：新字从右边进来，旧字往左滚、左沿淡出。',
-  processing: '再按一次立刻切换：底边青绿光带来回扫，文字转灰；先收约 1 秒尾音。',
-  done: '对勾弹出、底线走满，然后整条向上收起淡出。',
-  copied: '文字无法直接输入时改为复制，提示用 ⌘V 粘贴。',
-  error: '录音保留，点"重试"不用重说；× 丢弃。不会自动消失。',
-  mic: '已录部分保留；可重试，或去菜单换麦克风。'
-};
-function HUD(s, o) {
-  const t = o.text ?? (s === 'long' ? LONG : SHORT);
-  const tk = t.length > 26;
-  const txt = (inner) => tk ? `<div class="tickr pv"><span>${inner}</span></div>` : `<span class="pv">${inner}</span>`;
-  const wrap = (cls, g, b, x, rail) => ({ cls, html: `<div class="in"><div class="g">${g}</div>${b ? `<div class="b${tk && /pv/.test(b) ? ' tk' : ''}">${b}</div>` : ''}${x ? `<div class="x">${x}</div>` : ''}</div>${rail || ''}` });
-  switch (s) {
-    case 'loading': return wrap('glass tiny', bars('load'), `<span class="st2">${o.pct ?? 62}%</span>`, '', `<div class="rail load"><i style="width:${o.pct ?? 62}%"></i></div>`);
-    case 'idle': return wrap('glass tiny', bars('quiet'));
-    case 'preview': case 'long': return wrap('glass', bars(''), txt(fresh(t)));
-    case 'processing': return wrap('glass', arc, txt(`<span class="dim">${t}</span>`), '', '<div class="rail busy"><i></i></div>');
-    case 'done': return wrap('glass tiny', `<span class="pop" style="color:var(--accent)">${ICON.check}</span>`, '<span class="st">已输入</span>', '', '<div class="rail full"><i></i></div>');
-    case 'copied': return wrap('glass', ICON.clip, '<span class="st">已复制</span><span class="st2">，按 ⌘V 粘贴</span>');
-    case 'error': return wrap('glass', ICON.alert, '<span class="st">识别失败</span><span class="st2"> · 录音已保留</span>', `<button class="kbtn">${ICON.retry}重试</button><button class="kbtn icon">${ICON.x}</button>`);
-    case 'mic': return wrap('glass', ICON.micoff, '<span class="st">麦克风断开</span><span class="st2"> · 已保留 0:09</span>', `<button class="kbtn">${ICON.retry}重试</button>`);
-  }
-}
-const DESK = (inner) => `<div class="mbar b"></div><div class="docwin b"><i></i><i></i><i></i></div>${inner}`;
-const EXTRA_TILES = () => '';
-""",
-    sizes=[('无字、加载、完成', '高 30，宽约 120，圆角 15'), ('一行预览', '高 40，宽随文字，最宽 560'),
-           ('圆角', '一行时 20（全圆）'), ('位置', '屏幕水平居中，菜单栏下方 8；不与摄像头开孔相连'), ('底边进度线', '2 点高，左右各缩进 14')],
-    motion=[('出现（按下快捷键）', '220ms', 'cubic-bezier(.3,0,.2,1)', '从菜单栏下方向两侧拉开（横向 0.35→1）并下移 8'),
-            ('加载 → 聆听', '160ms', '同上', '灰色进度线淡出，声波变青绿'),
-            ('无字 → 有字', '160ms', '同上', '左右对称拉宽到文字宽度，内容交叉淡入'),
-            ('每出一个字', '0ms 出字 + 140ms', 'ease-out', '字立刻上屏只做透明度；宽度 160ms 跟上'),
-            ('超出一行', '0ms', '—', '不换行不长高：宽定格 560，旧字直接左移，左沿 44 点淡出'),
-            ('聆听 → 处理', '160ms', '同上', '声波换成旋转弧，文字转灰，底边青绿光带来回扫（0.9s 一趟）'),
-            ('处理 → 完成', '160ms', '同上', '光带走满，对勾弹出，条收窄'),
-            ('完成 → 消失', '停 600ms 后 180ms', 'cubic-bezier(.4,0,1,1)', '向上收起（横向 1→0.35、上移 6、淡出）'),
-            ('出错 / 麦克风中断', '160ms', '同"无字 → 有字"', '拉宽露出按钮；不自动消失')],
-)
-
+# ================================================================ 方向 C
 C = dict(
     key='C', out='c', title='方向 C · 光标气泡',
     h1='方向 C · 光标气泡',
@@ -887,5 +729,4 @@ def build(d):
 
 
 if __name__ == '__main__':
-    for d in (A, B, C):
-        build(d)
+    build(C)

@@ -24,6 +24,8 @@ public final class HotkeyService {
     public var onAction: ((HotkeyAction) -> Void)?
     /// 接管 Esc 期间按下 Esc 时调用。
     public var onEscape: (() -> Void)?
+    /// 已应用配置中的修饰键监听在运行期间失效或恢复时调用。
+    public var onModifierMonitoringChange: ((Bool) -> Void)?
     public private(set) var isEscapeCaptured = false
 
     private var comboRegistration: CarbonHotkeyCenter.Registration?
@@ -59,10 +61,11 @@ public final class HotkeyService {
         var newTap: ModifierEventTap?
         var unavailable = false
         if config.needsModifierMonitoring {
-            let tap = ModifierEventTap(multiTap: config.multiTap, hold: config.hold) { [weak self] in self?.onAction?($0) }
+            let tap = ModifierEventTap(multiTap: config.multiTap, hold: config.hold, monitoringChanged: { [weak self] active in
+                self?.onModifierMonitoringChange?(active)
+            }) { [weak self] in self?.onAction?($0) }
             do {
                 try tap.start()
-                newTap = tap
             } catch {
                 unavailable = true
                 if config.combo == nil {
@@ -70,6 +73,8 @@ public final class HotkeyService {
                     throw error // 没有组合键兜底，整套设置不可用
                 }
             }
+            tap.watch()
+            newTap = tap
         }
 
         if comboRegistration !== newCombo { comboRegistration?.cancel() }
@@ -78,11 +83,12 @@ public final class HotkeyService {
         modifierTap = newTap
         configuration = config
         Log.hotkey.notice("快捷键已应用：\(config.summary, privacy: .public)\(unavailable ? "（连按/长按缺输入监控权限，未启用）" : "", privacy: .public)")
-        return ApplyResult(modifierMonitoringActive: newTap != nil, modifierMonitoringUnavailable: unavailable)
+        return ApplyResult(modifierMonitoringActive: newTap?.isActive == true, modifierMonitoringUnavailable: unavailable)
     }
 
     /// 撤掉全部快捷键（例如在设置界面录制新快捷键期间）。
     public func suspend() {
+        setEscapeCapture(false)
         comboRegistration?.cancel()
         comboRegistration = nil
         modifierTap?.stop()
@@ -92,8 +98,7 @@ public final class HotkeyService {
 
     /// 接管或归还 Esc。接管期间 Esc 不会传给前台应用。
     /// 用不带修饰键的 Carbon 注册实现，不需要任何权限。
-    // TODO(实现方): 实测 Esc 接管在各应用（含全屏应用、输入法候选窗打开时）的表现；
-    //   输入法候选窗打开时用户按 Esc 本意是关候选窗，是否要让出，需要定规则。
+    /// 会话可取消时 Esc 优先取消听写。跨进程无法可靠判断输入法候选窗是否展开。
     @discardableResult
     public func setEscapeCapture(_ enabled: Bool) -> Bool {
         guard enabled != isEscapeCaptured else { return true }

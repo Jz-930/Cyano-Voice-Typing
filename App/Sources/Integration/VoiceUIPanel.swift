@@ -103,8 +103,14 @@ final class VoiceUIPanelFactory: PanelContentFactory {
             case .recognition: .recognitionFailed
             case .delivery: .other(title: message)
             }
+            // 麦克风一侧的失败带具体原因时，标题换成那句话（图标不变）。
+            let title: String? = switch kind {
+            case .microphoneUnavailable, .microphoneInterrupted: message.isEmpty ? nil : message
+            default: nil
+            }
             state.phase = .failed(HUDFailure(reason: reason, canRetry: canRetry,
-                                             retainedSeconds: canRetry && s.duration > 0 ? s.duration : nil))
+                                             retainedSeconds: canRetry && s.duration > 0 ? s.duration : nil,
+                                             title: title))
             state.model = .ready
         }
         if state.phase == .hidden {

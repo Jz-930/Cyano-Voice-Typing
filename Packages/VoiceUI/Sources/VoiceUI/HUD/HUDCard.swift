@@ -38,7 +38,7 @@ struct HUDCard: View {
                         message(title: Strings.HUD.copied, detail: copyReason.hint, separator: "")
                             .transition(crossfade)
                     case let .failure(failure):
-                        message(title: Self.title(for: failure.reason), detail: Self.detail(for: failure), separator: " · ")
+                        message(title: Self.title(for: failure), detail: Self.detail(for: failure), separator: " · ")
                             .transition(crossfade)
                     case .preview, .processing:
                         recognizing.transition(crossfade)
@@ -118,6 +118,12 @@ struct HUDCard: View {
             ).animation(fade),
             removal: .opacity.animation(.easeOut(duration: 0.08 / max(motionScale, 0.01)))
         )
+    }
+
+    /// 有具体原因就显示具体原因，没有才用这一类失败的默认说法。
+    static func title(for failure: HUDFailure) -> String {
+        if let title = failure.title, !title.isEmpty { return title }
+        return title(for: failure.reason)
     }
 
     static func title(for reason: HUDFailureReason) -> String {

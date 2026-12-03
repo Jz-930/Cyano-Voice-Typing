@@ -39,7 +39,7 @@ extension AppModel {
         switch controller.phase {
         case .recording: return .listening
         case .finishing, .transcribing, .delivering: return .processing
-        case let .failed(failure): return .needsAttention(failureTitle(failure.kind))
+        case let .failed(failure): return .needsAttention(failureTitle(failure))
         case .idle:
             if controller.engineState == .loading { return .loadingModel(progress: nil) }
             if let issue = attentionIssue { return .needsAttention(issue) }
@@ -52,6 +52,27 @@ extension AppModel {
         if modelInstalled[controller.settings.engine] == false { return String(localized: "安装包缺少识别模型") }
         if permissions.accessibility != .granted { return String(localized: "需要辅助功能权限") }
         return hotkeyIssue
+    }
+
+    /// 失败提示的标题：麦克风一侧有具体原因时说具体原因，否则用这一类失败的说法。
+    func failureTitle(_ failure: SessionFailure) -> String {
+        failure.audioReason.map(Self.audioFailureTitle) ?? failureTitle(failure.kind)
+    }
+
+    /// 录音失败原因的人话。都是固定的短句。
+    static func audioFailureTitle(_ reason: AudioFailureReason) -> String {
+        switch reason {
+        case .permissionDenied: String(localized: "需要麦克风权限")
+        case .deviceNotFound: String(localized: "找不到输入设备")
+        case .deviceOpenFailed: String(localized: "输入设备打不开")
+        case .formatUnsupported: String(localized: "输入设备的格式不支持")
+        case .busy: String(localized: "上一次录音还没结束")
+        case .deviceDisconnected: String(localized: "输入设备已断开")
+        case .deviceSwitched: String(localized: "输入设备已更换")
+        case .captureRestartFailed: String(localized: "输入设备重新接入失败")
+        case .noAudio: String(localized: "麦克风没有声音")
+        case .processingFailed: String(localized: "录音处理出错")
+        }
     }
 
     func failureTitle(_ kind: SessionFailure.Kind) -> String {

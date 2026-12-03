@@ -380,7 +380,9 @@ final class AppModel {
                 applyPanelLayout(caretRect: nil)
                 panelModel.previewText = ""
                 panelModel.engineStatus = .ready
-                panelModel.stage = .failed(kind: .microphoneUnavailable, message: "", canRetry: false)
+                panelModel.stage = .failed(kind: .microphoneUnavailable,
+                                           message: Self.audioFailureTitle(.permissionDenied), canRetry: false)
+                sessionLog.notice("没有麦克风权限，未开始录音")
                 hotkeys.setEscapeCapture(true)
             }
         }
@@ -804,7 +806,7 @@ final class AppModel {
             case .recognition: .recognition
             case .delivery: .delivery
             }
-            let title = failure.kind == .delivery ? deliveryFailureTitle : failureTitle(failure.kind)
+            let title = failure.kind == .delivery ? deliveryFailureTitle : failureTitle(failure)
             panelModel.stage = .failed(kind: kind, message: title, canRetry: failure.canRetry)
         }
     }
@@ -843,7 +845,8 @@ final class AppModel {
         case let .failed(failure):
             if case let .blocked(reason) = deliveryPolicy.lastOutcome { deliveryBlockReason = reason }
             deliveryPolicy.lastOutcome = nil
-            sessionLog.notice("会话失败：\(String(describing: failure.kind), privacy: .public)，可重试=\(failure.canRetry)")
+            // 原因是程序自己的固定代号，不含用户内容。
+            sessionLog.notice("会话失败：\(String(describing: failure.kind), privacy: .public)，原因=\(failure.audioReason?.rawValue ?? "无", privacy: .public)，可重试=\(failure.canRetry)")
         }
     }
 
@@ -945,7 +948,9 @@ final class AppModel {
             case "copiedTarget": panelModel.stage = .delivered(.copiedToClipboard(reason: .confirmLocation))
             case "empty": panelModel.stage = .emptyResult
             case "failed": panelModel.stage = .failed(kind: .recognition, message: "", canRetry: true)
-            case "micLost": panelModel.stage = .failed(kind: .microphoneInterrupted, message: "", canRetry: true)
+            case "micLost":
+                panelModel.stage = .failed(kind: .microphoneInterrupted,
+                                           message: Self.audioFailureTitle(.deviceDisconnected), canRetry: true)
             default: panelModel.stage = .idle
             }
         }

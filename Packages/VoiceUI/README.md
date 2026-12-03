@@ -40,7 +40,7 @@ build/voiceui/Build/Products/Debug/VoiceUIDemo
 
 演示程序有四页（窗口顶部切换，或菜单栏"演示"菜单、⌘1–⌘4）：
 
-- **浮窗**：选一条时间线点"播放"，浮窗按真实使用的顺序自动走一遍；"全部连播"把六条时间线连起来，覆盖所有状态。可调速度（放慢到 0.1× 看衔接）、摆法（光标下方 / 光标上方 / 屏幕底部）、壁纸、外观、"减弱动态效果"、"降低透明度"。勾"用真的浮窗显示"会把浮窗放进一个不抢焦点的透明面板，浮在所有窗口之上。
+- **浮窗**：选一条时间线点"播放"，浮窗按真实使用的顺序自动走一遍；"全部连播"把六条时间线连起来，覆盖所有状态。可调速度（放慢到 0.1× 看衔接）、背景（花哨壁纸、浅色网页、深色背景，后两种不随应用外观变，用来看"深色应用配浅色内容"这类情形）、摆法（光标下方 / 光标上方 / 屏幕底部）、壁纸、外观、"减弱动态效果"、"降低透明度"。勾"用真的浮窗显示"会把浮窗放进一个不抢焦点的透明面板，浮在所有窗口之上。
 - **菜单栏**：图标四态；窗口里有一个能点开的菜单，屏幕右上角菜单栏里也有一个真的图标。
 - **设置窗口**、**首次引导**：按钮点了只改演示里的假状态。
 
@@ -106,6 +106,22 @@ Window(VoiceUIText.settingsWindowTitle, id: "settings") {
 OnboardingView(state: onboardingState, actions: onboardingActions)   // 宽 560，放进自己的窗口
 ```
 
+#### C-03 改了哪些字段（系统线照这张表改 `App/Sources/AppModel+Interface.swift`）
+
+模型随安装包自带、界面上只叫"完整""轻型"（D25）。旧写法都还能编译，但标成了"已弃用"，编译时会提示改成新写法；改完后下一轮可以把旧写法删掉。
+
+| 位置 | 改成 | 旧写法（已弃用） |
+| --- | --- | --- |
+| 引擎 | `EngineOption(id:tier:state:sizeLabel:memoryBytes:)`，`tier` 传 `.full`（完整）或 `.light`（轻型），名称和说明由界面给："完整 · 更准，占内存多一些""轻型 · 更快，占内存少" | `EngineOption(id:title:detail:…)`：会把"千问 1.7B（8 位）"这类名字带到界面上 |
+| 引擎状态 | 没有下载了：`.downloading` 已删除。`.notDownloaded` 只表示"安装包里缺这个模型"（开发期才会有），显示"未安装"、不可选；`.downloaded` 显示"未加载 · 用时自动加载"；`.failed(message:)` 显示"加载失败：…"，不再有"重新下载"按钮 | — |
+| 设置回调 | `SettingsActions(requestPermission:setLevelMonitoring:showOnboarding:open:)` | 带 `downloadEngine:` `cancelDownload:` 的那个：两个下载回调被忽略 |
+| 快捷键不可用的原因 | **新增** `SettingsStatus.hotkeyIssue: String?`：一句话，比如"“⌥ Space”不可用：已被占用。仍使用 右 ⌘ ×2"；能用时传 nil。显示在"快捷键"分组里、紧挨着当前快捷键。App 现有的 `hotkeyError` 可以直接传进来。三种方式全关时界面自己会提示，不用传 | — |
+| 第三方声明 | **新增** `SettingsStatus.thirdPartyNotices: [ThirdPartyNotice]`，每条是 `ThirdPartyNotice(name:source:license:text:)`：名称、来源或版权行、许可证名、许可证全文。显示在"关于 › 第三方声明"，可滚动、可选中复制。这是界面上唯一出现模型名字的地方。想直接打开这一页：`SettingsView(…, opensThirdPartyNotices: true)` | `SettingsLink.acknowledgements`：界面不再发出，留着只为 App 现有的 `switch` 能编译 |
+| 首次引导 | `OnboardingState(permissions:hotkeyInstruction:)`；必需的权限（麦克风、辅助功能）都给了就能继续 | 带 `model:` 的那个：`model` 被忽略，`OnboardingModelStatus` 整个类型已弃用 |
+| 引导回调 | `OnboardingActions(requestPermission:later:finish:)` | 带 `prepareModel:` 的那个：被忽略 |
+
+界面上不出现"千问"、参数量、位数：有一项单元测试把所有样例和档位文案扫一遍（`noModelNamesInUI`）。App 自己拼的文字（比如菜单栏"需要处理：…"、`failed(message:)` 的原因、`hotkeyIssue`）界面原样显示，也请不要带模型名。
+
 模型按需加载、闲置释放：`SettingsValues.modelIdleRelease`（`ModelIdleRelease`：30 秒〔默认〕、1 分钟、5 分钟、15 分钟、1 小时、从不；`seconds` 给出秒数，"从不"为 nil）是用户选的释放时间，计时和释放由 App / 核心线做。模型的现状由 App 写进 `SettingsStatus.engines`：加载着是 `.ready` 并在 `memoryBytes` 填实测占用（界面显示"已加载 · 占用内存 2.1 GB"），闲置释放后改成 `.released`、`memoryBytes` 置 nil（界面显示"已释放 · 不占内存，用时自动加载"）。
 
 `SettingsValues` 里的 `HotkeySettings` 和系统线的 `HotkeyConfiguration` 三种触发方式一一对应（`multiTap` / `combo` / `hold`，各自有 `isEnabled`）；`PermissionKind` 和系统线同名类型一一对应。
@@ -116,6 +132,7 @@ OnboardingView(state: onboardingState, actions: onboardingActions)   // 宽 560�
 - 给玻璃视图的移除过渡单独挂动画（`AnyTransition.animation`），玻璃外形不会跟着缩，只原地淡掉。所以卡片的长出和缩回都只用外层 `withAnimation` 的那一条动画。
 - 玻璃里的内容会被玻璃外形裁切。出字时卡片宽度要跟得快（140ms），否则新字会被卡片边缘挡住。
 - 圆点和卡片放在同一个 `GlassEffectContainer` 里、间距 6：卡片长出和缩回时两块玻璃会流动相连，静止时互不粘连。
+- 玻璃的明暗跟着背后的内容走，不跟着应用外观走：深色模式的玻璃叠在白色网页上会变成浅灰（实测亮度 0.53），深色模式的浅灰字只剩 1.1:1。系统的分层文字样式（`.secondary` 等）在自定义玻璃上并不会因此翻成深色字。做法是在玻璃里垫一层跟应用外观走的薄底（`Palette.glassScrim`，深色 72%、浅色 65%），再用浮窗专用的文字色 `Palette.HUDInk`。实测各组合对比度见 `coordination/reports/C-03-ui-fixes.md`。
 - 裸可执行文件带落单的启动参数时，AppKit 会把它当成要打开的文件而不开默认窗口；演示程序里用 `NSTreatUnknownArgumentsAsOpen = NO` 关掉了。
 
 ## 图标

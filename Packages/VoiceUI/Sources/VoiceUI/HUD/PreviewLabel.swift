@@ -38,7 +38,7 @@ struct PreviewLabel: View {
         Text(shown)
             .font(Typography.preview)
             .lineSpacing(HUDMetrics.previewLineHeight - Self.naturalLineHeight)
-            .foregroundStyle(processing ? Palette.ink2 : Palette.ink)
+            .foregroundStyle(processing ? Palette.HUDInk.secondary : Palette.HUDInk.primary)
             .keyframeAnimator(initialValue: 1.0, trigger: shown) { content, opacity in
                 // 原文字隐藏起来只管占位和折行；真正显示的是盖在上面的带属性文字，
                 // 其中刚出来的那几个字单独带透明度，随关键帧从 0.25 淡到 1。
@@ -46,7 +46,7 @@ struct PreviewLabel: View {
                     Text(Self.attributed(shown, freshStart: fresh, freshOpacity: processing ? 1 : opacity))
                         .font(Typography.preview)
                         .lineSpacing(HUDMetrics.previewLineHeight - Self.naturalLineHeight)
-                        .foregroundStyle(processing ? Palette.ink2 : Palette.ink)
+                        .foregroundStyle(processing ? Palette.HUDInk.secondary : Palette.HUDInk.primary)
                         // 一行时按文字自己的宽度画：卡片外形还在跟的那几十毫秒里，字不会被截成半个。
                         .fixedSize(horizontal: !twoLines, vertical: false)
                 }
@@ -88,7 +88,7 @@ struct PreviewLabel: View {
         var out = AttributedString(text)
         guard freshOpacity < 1, freshStart < text.count else { return out }
         let start = out.index(out.startIndex, offsetByCharacters: max(0, freshStart))
-        out[start...].foregroundColor = Palette.ink.opacity(freshOpacity)
+        out[start...].foregroundColor = Palette.HUDInk.primary.opacity(freshOpacity)
         return out
     }
 }

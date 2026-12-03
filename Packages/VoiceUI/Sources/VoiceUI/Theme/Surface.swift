@@ -60,6 +60,8 @@ extension GlassSurface {
     ///   所以卡片的长出和缩回都只用外层 `withAnimation` 的那一条动画。
     @ViewBuilder
     private func glass(_ content: Content) -> some View {
+        // 薄底画在内容下面、玻璃上面（内容是放在玻璃"里面"的，见上）。
+        let content = content.background(Palette.glassScrim, in: shape)
         if reduceMotion {
             // 减弱动态效果：关掉玻璃自带的变形过渡，只跟着视图的淡入淡出走。
             content

@@ -218,6 +218,14 @@ public enum HotkeyDisplay {
         return labels.isEmpty ? Strings.Hotkey.none : labels.joined(separator: " / ")
     }
 
+    /// 设置页要显示的快捷键问题：先是 App 传来的原因，再是界面自己看得出来的（三种方式全关）。
+    public static func problems(settings: HotkeySettings, issue: String?) -> [String] {
+        var out: [String] = []
+        if let issue = issue?.trimmingCharacters(in: .whitespacesAndNewlines), !issue.isEmpty { out.append(issue) }
+        if enabledLabels(settings).isEmpty { out.append(Strings.Hotkey.allOff) }
+        return out
+    }
+
     /// 次数的说法："两次""三次"。
     public static func timesText(_ count: Int) -> String {
         switch count {

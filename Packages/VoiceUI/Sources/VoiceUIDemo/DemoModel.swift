@@ -11,6 +11,8 @@ final class DemoModel {
     var appearance: String
     var placement: HUDPlacement
     var busyWall: Bool
+    var brightWall: Bool
+    var nightWall: Bool
     var reduceMotion: Bool
     var reduceTransparency: Bool
     /// 菜单栏里那个真图标现在的样子。
@@ -26,6 +28,8 @@ final class DemoModel {
         appearance = o.appearance ?? "system"
         placement = o.placement
         busyWall = o.busyWall
+        brightWall = o.brightWall
+        nightWall = o.nightWall
         reduceMotion = o.reduceMotion
         reduceTransparency = o.reduceTransparency
         usePanel = o.usePanel

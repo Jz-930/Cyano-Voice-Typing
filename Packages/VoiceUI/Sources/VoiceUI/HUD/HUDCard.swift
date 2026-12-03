@@ -26,7 +26,7 @@ struct HUDCard: View {
                         Text(percent.map { Strings.HUD.loading(percent: String($0)) } ?? Strings.HUD.loading)
                             .font(Typography.detail)
                             .monospacedDigit()
-                            .foregroundStyle(Palette.ink2)
+                            .foregroundStyle(Palette.HUDInk.secondary)
                             .lineLimit(1)
                             .fixedSize()
                             .transition(crossfade)
@@ -87,15 +87,15 @@ struct HUDCard: View {
     private var recognizing: some View {
         let base = Text(Strings.HUD.recognizing).font(Typography.detail).lineLimit(1).fixedSize()
         return base
-            .foregroundStyle(Palette.ink2)
+            .foregroundStyle(Palette.HUDInk.secondary)
             .overlay { if !reduceMotion { Shimmer { base.foregroundStyle(Palette.accent) } } }
     }
 
     private func message(title: String, detail: String?, separator: String) -> some View {
         HStack(spacing: 0) {
-            Text(title).font(Typography.status).foregroundStyle(Palette.ink)
+            Text(title).font(Typography.status).foregroundStyle(Palette.HUDInk.primary)
             if let detail {
-                Text(separator + detail).font(Typography.detail).foregroundStyle(Palette.ink2)
+                Text(separator + detail).font(Typography.detail).foregroundStyle(Palette.HUDInk.secondary)
             }
         }
         .lineLimit(1)
@@ -153,10 +153,10 @@ struct HUDPillButtonStyle: ButtonStyle {
             configuration.label
                 .labelStyle(TightLabelStyle())
                 .font(kind == .solid ? Typography.button : .system(size: 11, weight: .semibold))
-                .foregroundStyle(kind == .solid ? Palette.onButton : Palette.ink2)
+                .foregroundStyle(kind == .solid ? AnyShapeStyle(Palette.onButton) : AnyShapeStyle(Palette.HUDInk.secondary))
                 .padding(.horizontal, kind == .solid ? HUDMetrics.buttonPaddingH : 0)
                 .frame(minWidth: kind == .ghostIcon ? HUDMetrics.buttonHeight : nil, minHeight: HUDMetrics.buttonHeight)
-                .background(kind == .solid ? Palette.button : Palette.controlStrong, in: Capsule())
+                .background(kind == .solid ? AnyShapeStyle(Palette.button) : AnyShapeStyle(Palette.HUDInk.control), in: Capsule())
                 .overlay(Capsule().fill(.white.opacity(hovering ? 0.12 : 0)))
                 .contentShape(Capsule())
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)

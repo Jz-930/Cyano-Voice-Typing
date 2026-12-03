@@ -61,14 +61,12 @@ public struct MenuBarMenu: View {
             .keyboardShortcut("q")
     }
 
-    /// 引擎名下面的小字：体积，或"未下载""下载中 48%"。
+    /// 引擎名旁边的小字：体积，或"未安装""加载中""加载失败：…"。
     static func note(for engine: EngineOption) -> String? {
         switch engine.state {
-        case .notDownloaded: Strings.Menu.notDownloaded
-        case let .downloading(fraction):
-            "\(Strings.Menu.downloading) \(HUDText.percent(fraction) ?? 0)%"
+        case .notDownloaded: Strings.Engine.notInstalled
         case .loading: Strings.Settings.modelLoading
-        case let .failed(message): message
+        case let .failed(message): Strings.Engine.loadFailed(message)
         case .downloaded, .released, .ready: engine.sizeLabel
         }
     }
@@ -158,8 +156,8 @@ public enum MenuBarIcon {
 /// 预览和演示用的假数据。
 public enum MenuBarSamples {
     public static let engines = [
-        EngineOption(id: "qwen-1.7b-8bit", title: "标准 · 千问 1.7B", detail: "准确度最高，约 2.3 GB", sizeLabel: "2.3 GB", state: .ready),
-        EngineOption(id: "qwen-0.6b-8bit", title: "轻量 · 千问 0.6B", detail: "更快、更省内存，准确度略低", sizeLabel: nil, state: .notDownloaded),
+        EngineOption(id: "full", tier: .full, state: .ready, sizeLabel: "2.3 GB"),
+        EngineOption(id: "light", tier: .light, state: .downloaded, sizeLabel: "1.0 GB"),
     ]
     public static let microphones = [
         MicrophoneOption(id: "builtin", name: "MacBook Pro 麦克风"),
@@ -171,7 +169,7 @@ public enum MenuBarSamples {
                      hotkeyLabel: HotkeyDisplay.primaryLabel(.default),
                      hasLastResult: true,
                      engines: engines,
-                     selectedEngineID: "qwen-1.7b-8bit",
+                     selectedEngineID: "full",
                      microphones: microphones,
                      selectedMicrophoneID: nil,
                      systemDefaultMicrophoneName: "MacBook Pro 麦克风")

@@ -9,18 +9,22 @@ public struct SettingsView: View {
     private let status: SettingsStatus
     private let actions: SettingsActions
     @State private var page: SettingsPage?
+    private let opensThirdPartyNotices: Bool
 
+    /// - Parameter opensThirdPartyNotices: 打开时直接进"关于 › 第三方声明"（比如 App 菜单里有一项"第三方声明"）。
     public init(values: Binding<SettingsValues>, status: SettingsStatus, actions: SettingsActions,
-                initialPage: SettingsPage = .recognition)
+                initialPage: SettingsPage = .recognition, opensThirdPartyNotices: Bool = false)
     {
         _values = values
         self.status = status
         self.actions = actions
-        _page = State(initialValue: initialPage)
+        self.opensThirdPartyNotices = opensThirdPartyNotices
+        _page = State(initialValue: opensThirdPartyNotices ? .about : initialPage)
     }
 
     public var body: some View {
-        NavigationSplitView {
+        // 侧栏固定显示，不可收起：不给系统的侧栏开关按钮。
+        NavigationSplitView(columnVisibility: .constant(.all)) {
             // 不用系统的列表选中态（它跟系统强调色走，会是一整条彩色）：
             // 选中行是灰底，只有图标小方块用墨绿点一下。
             ScrollView {
@@ -33,6 +37,7 @@ public struct SettingsView: View {
                 .padding(.top, 6)
             }
             .navigationSplitViewColumnWidth(196)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             Group {
                 switch page ?? .recognition {
@@ -40,7 +45,7 @@ public struct SettingsView: View {
                 case .recognition: RecognitionPage(values: $values, status: status, actions: actions)
                 case .text: TextPage(text: $values.text)
                 case .permissions: PermissionsPage(status: status, actions: actions)
-                case .about: AboutPage(status: status, actions: actions)
+                case .about: AboutPage(status: status, actions: actions, showingNotices: opensThirdPartyNotices)
                 }
             }
             .formStyle(.grouped)
@@ -178,6 +183,10 @@ private struct RecognitionPage: View {
                 }
                 .animation(.easeOut(duration: 0.18), value: values.hotkeys)
             }
+            // 快捷键用不了时，原因紧挨着当前快捷键显示（不放在分组底下，免得看不到）。
+            ForEach(HotkeyDisplay.problems(settings: values.hotkeys, issue: status.hotkeyIssue), id: \.self) { problem in
+                HotkeyProblemRow(text: problem)
+            }
             Picker(Strings.Settings.triggerMode, selection: $mode) {
                 ForEach(HotkeyTriggerMode.allCases) { Text($0.title).tag($0) }
             }
@@ -237,7 +246,23 @@ private struct RecognitionPage: View {
     }
 }
 
-/// 一个引擎一行：单选、名称说明、右边是真实状态（已就绪 / 下载 / 进度 / 失败）。
+/// 快捷键不可用的原因：一行带感叹号的字。不上色，靠图标和正文色区分。
+private struct HotkeyProblemRow: View {
+    let text: String
+
+    var body: some View {
+        Label {
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(Palette.ink)
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(Palette.ink)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 一个引擎一行：单选、名称说明、右边是真实状态（已加载 / 已释放 / 未加载 / 加载中 / 失败）。
 private struct EngineRow: View {
     let engine: EngineOption
     let isSelected: Bool
@@ -262,7 +287,7 @@ private struct EngineRow: View {
     }
 
     private var note: String {
-        if case let .failed(message) = engine.state { return Strings.Settings.downloadFailed(message) }
+        if case let .failed(message) = engine.state { return Strings.Engine.loadFailed(message) }
         return engine.detail
     }
 
@@ -277,27 +302,25 @@ private struct EngineRow: View {
                 }
             }
         case .released:
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(Strings.Settings.modelReleased).font(.system(size: 12)).foregroundStyle(Palette.ink2)
-                Text(Strings.Settings.modelReleasedNote).font(Typography.caption).foregroundStyle(Palette.ink3).fixedSize()
-            }
+            stateText(Strings.Settings.modelReleased, note: Strings.Settings.modelReleasedNote)
         case .downloaded:
-            Text(Strings.Settings.modelDownloaded).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+            stateText(Strings.Engine.notLoaded, note: Strings.Engine.notLoadedNote)
         case let .loading(progress):
             HStack(spacing: 8) {
                 Text(Strings.Settings.modelLoading).font(.system(size: 12)).foregroundStyle(Palette.ink2)
                 ProgressView(value: progress).frame(width: 70)
             }
         case .notDownloaded:
-            Button(Strings.Settings.download) { actions.downloadEngine(engine.id) }
-        case let .downloading(fraction):
-            HStack(spacing: 8) {
-                ProgressView(value: min(max(fraction, 0), 1)).frame(width: 90)
-                Text("\(HUDText.percent(fraction) ?? 0)%").font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.ink2)
-                Button(Strings.Settings.cancel) { actions.cancelDownload(engine.id) }
-            }
+            Text(Strings.Engine.notInstalled).font(.system(size: 12)).foregroundStyle(Palette.ink3)
         case .failed:
-            Button(Strings.Settings.retryDownload) { actions.downloadEngine(engine.id) }
+            EmptyView() // 原因已在左边的小字里
+        }
+    }
+
+    private func stateText(_ title: String, note: String) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(title).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+            Text(note).font(Typography.caption).foregroundStyle(Palette.ink3).fixedSize()
         }
     }
 }
@@ -428,8 +451,28 @@ struct StepIcon: View {
 private struct AboutPage: View {
     let status: SettingsStatus
     let actions: SettingsActions
+    @State private var showingNotices: Bool
+
+    init(status: SettingsStatus, actions: SettingsActions, showingNotices: Bool) {
+        self.status = status
+        self.actions = actions
+        _showingNotices = State(initialValue: showingNotices)
+    }
 
     var body: some View {
+        // 第三方声明是关于页里的一个子页：点进去整页换成声明，顶上有返回。
+        ZStack {
+            if showingNotices {
+                ThirdPartyNoticesPage(notices: status.thirdPartyNotices) { showingNotices = false }
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else {
+                overview.transition(.move(edge: .leading).combined(with: .opacity))
+            }
+        }
+        .animation(.smooth(duration: 0.28), value: showingNotices)
+    }
+
+    private var overview: some View {
         Form {
             Section {
                 VStack(spacing: 8) {
@@ -443,10 +486,82 @@ private struct AboutPage: View {
                 .padding(.vertical, 14)
             }
             Section {
+                Button {
+                    showingNotices = true
+                } label: {
+                    HStack {
+                        Text(Strings.Settings.thirdPartyNotices).foregroundStyle(Palette.ink)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.ink3)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 Button(Strings.Settings.website) { actions.open(.website) }
-                Button(Strings.Settings.acknowledgements) { actions.open(.acknowledgements) }
             }
         }
+    }
+}
+
+/// 第三方声明：可滚动的文本页，内容全部由 App 传入。文字可以选中复制。
+struct ThirdPartyNoticesPage: View {
+    let notices: [ThirdPartyNotice]
+    let back: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
+                Button(action: back) {
+                    Label(Strings.Settings.about, systemImage: "chevron.left")
+                        .font(.system(size: 13))
+                }
+                .buttonStyle(.borderless)
+                .keyboardShortcut(.cancelAction)
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(Strings.Settings.thirdPartyNotices).font(.system(size: 17, weight: .semibold))
+                    Text(Strings.Settings.thirdPartyNoticesNote).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                    if notices.isEmpty {
+                        Text(Strings.Settings.noThirdPartyNotices).font(.system(size: 13)).foregroundStyle(Palette.ink3)
+                            .padding(.top, 8)
+                    }
+                    ForEach(notices) { notice in
+                        NoticeBlock(notice: notice)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+            }
+        }
+    }
+}
+
+private struct NoticeBlock: View {
+    let notice: ThirdPartyNotice
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(notice.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
+            if let source = notice.source {
+                Text(source).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+            }
+            Text(Strings.Settings.license(notice.license)).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+            if let text = notice.text {
+                Text(text)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Palette.ink2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(Palette.control, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+        }
+        .padding(.top, 4)
     }
 }
 
@@ -455,6 +570,16 @@ private struct AboutPage: View {
 #Preview("设置 · 识别与输入") {
     @Previewable @State var values = SettingsSamples.values
     SettingsView(values: $values, status: SettingsSamples.status, actions: SettingsActions())
+}
+
+#Preview("设置 · 快捷键不可用") {
+    @Previewable @State var values = SettingsSamples.values
+    SettingsView(values: $values, status: SettingsSamples.hotkeyBroken, actions: SettingsActions())
+}
+
+#Preview("设置 · 第三方声明") {
+    ThirdPartyNoticesPage(notices: SettingsSamples.notices) {}
+        .frame(width: 540, height: 520)
 }
 
 #Preview("设置 · 模型已释放") {

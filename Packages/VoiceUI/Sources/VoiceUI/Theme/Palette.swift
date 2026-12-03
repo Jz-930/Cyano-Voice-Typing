@@ -37,6 +37,29 @@ public enum Palette {
     /// 实底表面的描边（"降低透明度"时代替玻璃的边缘高光）。
     public static let surfaceEdge = dynamic(light: 0x000000, lightAlpha: 0.10, dark: 0xFFFFFF, darkAlpha: 0.14)
 
+    /// 浮窗玻璃里垫的一层薄底：深色模式压暗、浅色模式提亮。
+    /// 玻璃本身的明暗跟着背后的内容走、不跟着应用外观走：深色模式的玻璃叠在白色网页上会变成浅灰，
+    /// 浅色字就看不清（B-03 报的问题）；浅色模式叠在深色视频上反过来。垫上这一层，玻璃在任何背景上都保持
+    /// "深色是深的、浅色是浅的"，文字颜色才稳定（和系统自己的浮层面板一样）。代价是花哨背景透上来的颜色淡一些。
+    public static let glassScrim = dynamic(light: 0xFFFFFF, lightAlpha: glassScrimLight, dark: 0x101415, darkAlpha: glassScrimDark)
+    static let glassScrimLight = 0.65
+    static let glassScrimDark = 0.72
+
+    // MARK: - 浮窗里的文字
+
+    /// 浮窗（玻璃上）的文字和小图形。和设置页的灰比，次要和弱化两档各加深（浅色）/提亮（深色）一档：
+    /// 玻璃比实底的窗口更不确定，留出余量。实测对比度见 `coordination/reports/C-03-ui-fixes.md`。
+    public enum HUDInk {
+        /// 正文：预览文字、状态文字（"已复制""识别失败"）。和 `Palette.ink` 相同。
+        public static let primary = Palette.ink
+        /// 次要：辅助说明（"按 ⌘V 粘贴""已保留 0:09"）、处理中转灰的文字、圆点里的图标、"×"。
+        public static let secondary = dynamic(light: 0x545D61, dark: 0xBCC3C6)
+        /// 弱化：加载中的虚线环。
+        public static let tertiary = dynamic(light: 0x7D868A, dark: 0x8E979B)
+        /// 幽灵按钮（"×"）的底。
+        public static let control = Palette.controlStrong
+    }
+
     // MARK: - 构造
 
     /// 随外观变化的颜色。

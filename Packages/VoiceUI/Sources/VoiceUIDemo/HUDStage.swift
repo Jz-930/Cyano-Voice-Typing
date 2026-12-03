@@ -57,7 +57,7 @@ struct HUDStage: View {
 
     private var stage: some View {
         ZStack(alignment: .topLeading) {
-            Wallpaper(busy: busyWall)
+            Wallpaper(busy: busyWall, bright: demo.brightWall, night: demo.nightWall)
             paper
             dock
             if !demo.usePanel {
@@ -94,7 +94,7 @@ struct HUDStage: View {
         let rows: [CGFloat] = [60, 96, 132, 168, 204, 250, 286]
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Palette.card.opacity(0.9))
+                .fill(demo.brightWall ? Color.white : demo.nightWall ? Color(white: 0.11) : Palette.card.opacity(0.9))
                 .frame(width: DemoMetrics.stageSize.width - 80, height: DemoMetrics.stageSize.height - 44)
                 .offset(x: 40, y: 22)
             ForEach(Array(rows.enumerated()), id: \.offset) { index, bottom in
@@ -103,7 +103,7 @@ struct HUDStage: View {
                         Text("会议安排：").font(.system(size: 14))
                         Rectangle().frame(width: 1.5, height: 17)
                     }
-                    .foregroundStyle(Palette.ink)
+                    .foregroundStyle(demo.brightWall ? Color.black : demo.nightWall ? Color.white : Palette.ink)
                     .fixedSize()
                     .frame(width: caret.x + 1.5, height: 18, alignment: .trailing)
                     .offset(y: bottom - 18)
@@ -179,10 +179,16 @@ enum DemoMetrics {
 /// 假壁纸：素净的灰，或一张高饱和的花哨背景，用来看玻璃在两种极端下的可读性。
 struct Wallpaper: View {
     let busy: Bool
+    var bright = false
+    var night = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        if busy {
+        if bright {
+            Color(white: 0.97)
+        } else if night {
+            Color(white: 0.06)
+        } else if busy {
             ZStack {
                 LinearGradient(colors: [Color(red: 0.06, green: 0.55, blue: 0.55), Color(red: 0.37, green: 0.06, blue: 0.25)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)

@@ -10,9 +10,10 @@ import VoiceUI
 ///             --speed 0.25           播放速度
 ///             --appearance light|dark
 ///             --placement caretBelow|caretAbove|aboveDock
-///             --wall plain|busy
+///             --wall plain|busy|bright|night   bright：白底网页；night：近黑底。都不随应用外观变
 ///             --reduce-motion --reduce-transparency
-///             --page general|recognition|text|permissions|about   设置窗口停在哪一页
+///             --page general|recognition|text|permissions|about|notices   设置窗口停在哪一页（notices：关于 › 第三方声明）
+///             --hotkey-broken        设置窗口里显示一条"快捷键不可用"的原因
 ///             --released             设置窗口里把当前模型显示成"闲置后已释放"
 ///             --panel                浮窗用真的不抢焦点面板显示（浮在所有窗口之上）
 ///             --window-id-file <路径>  把主窗口编号写进文件（第二行是窗口在屏幕上的区域），供 screencapture 用
@@ -25,11 +26,16 @@ struct DemoOptions {
     var appearance: String?
     var placement = HUDPlacement.caretBelow
     var busyWall = false
+    /// 浅色网页背景：不管应用是浅色还是深色，舞台都是白底（看"深色应用配浅色内容"）。
+    var brightWall = false
+    /// 深色背景：不管应用外观，舞台都是近黑（看"浅色应用配深色内容"）。
+    var nightWall = false
     var reduceMotion = false
     var reduceTransparency = false
     var page: String?
     var usePanel = false
     var modelReleased = false
+    var hotkeyBroken = false
     var windowIDFile: String?
 
     static let current = DemoOptions(arguments: Array(CommandLine.arguments.dropFirst()))
@@ -44,12 +50,17 @@ struct DemoOptions {
             case "--speed": speed = it.next().flatMap(Double.init) ?? 1
             case "--appearance": appearance = it.next()
             case "--placement": placement = it.next().flatMap(HUDPlacement.init(rawValue:)) ?? placement
-            case "--wall": busyWall = it.next() == "busy"
+            case "--wall":
+                let w = it.next()
+                busyWall = w == "busy"
+                brightWall = w == "bright"
+                nightWall = w == "night"
             case "--reduce-motion": reduceMotion = true
             case "--reduce-transparency": reduceTransparency = true
             case "--page": page = it.next()
             case "--panel": usePanel = true
             case "--released": modelReleased = true
+            case "--hotkey-broken": hotkeyBroken = true
             case "--window-id-file": windowIDFile = it.next()
             default: break
             }

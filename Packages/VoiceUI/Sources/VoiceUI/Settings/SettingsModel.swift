@@ -3,7 +3,7 @@ import Foundation
 // 设置窗口的输入输出。三样东西分开：
 // - `SettingsValues`：用户能改的选项。界面通过 `Binding` 改它，App 负责存和生效；
 // - `SettingsStatus`：只读的运行时情况（模型状态、设备列表、权限、电平）；
-// - `SettingsActions`：不是"改一个值"的动作（下载模型、去授权）。
+// - `SettingsActions`：不是"改一个值"的动作（去授权、打开引导、打开链接）。
 // 本包不直接读写设置存储。
 
 /// 浮窗位置的用户偏好（D17）。只有两种：跟随光标，或固定在屏幕底部。
@@ -168,9 +168,15 @@ public struct SettingsStatus: Equatable, Sendable {
     public var inputLevel: Double
     public var permissions: [PermissionItem]
     public var appVersion: String
+    /// 快捷键现在为什么不能用（被系统占用、组合无效、缺权限只能退回组合键等），一句话；能用时为 nil。
+    /// 显示在设置"快捷键"分组里，紧挨着当前快捷键。三种方式全关时界面自己会提示，不用传。
+    public var hotkeyIssue: String?
+    /// "关于 › 第三方声明"的内容：模型和依赖库的名称、来源、许可证。这是界面上唯一出现模型名字的地方。
+    public var thirdPartyNotices: [ThirdPartyNotice]
 
     public init(engines: [EngineOption] = [], microphones: [MicrophoneOption] = [], systemDefaultMicrophoneName: String = "",
-                inputLevel: Double = 0, permissions: [PermissionItem] = [], appVersion: String = "")
+                inputLevel: Double = 0, permissions: [PermissionItem] = [], appVersion: String = "",
+                hotkeyIssue: String? = nil, thirdPartyNotices: [ThirdPartyNotice] = [])
     {
         self.engines = engines
         self.microphones = microphones
@@ -178,6 +184,8 @@ public struct SettingsStatus: Equatable, Sendable {
         self.inputLevel = inputLevel
         self.permissions = permissions
         self.appVersion = appVersion
+        self.hotkeyIssue = hotkeyIssue
+        self.thirdPartyNotices = thirdPartyNotices
     }
 
     public func state(of kind: PermissionKind) -> PermissionState? {
@@ -191,15 +199,13 @@ public struct SettingsStatus: Equatable, Sendable {
 /// 设置里能点开的外部链接。
 public enum SettingsLink: Sendable {
     case website
+    /// 不再使用：第三方声明改成设置窗口里的一页，内容走 `SettingsStatus.thirdPartyNotices`。留着只为 App 现有的 switch 能编译。
     case acknowledgements
 }
 
 /// 设置窗口的回调。
 @MainActor
 public struct SettingsActions {
-    /// 下载（或重新下载）某个引擎的模型。
-    public var downloadEngine: (String) -> Void
-    public var cancelDownload: (String) -> Void
     /// 请求某项权限：还没问过的直接问，被拒绝过的由 App 打开对应的系统设置页。
     public var requestPermission: (PermissionKind) -> Void
     /// "识别与输入"页出现 / 消失：App 据此开关输入电平的监测。
@@ -207,19 +213,27 @@ public struct SettingsActions {
     public var showOnboarding: () -> Void
     public var open: (SettingsLink) -> Void
 
-    public init(downloadEngine: @escaping (String) -> Void = { _ in },
-                cancelDownload: @escaping (String) -> Void = { _ in },
+    public init(requestPermission: @escaping (PermissionKind) -> Void = { _ in },
+                setLevelMonitoring: @escaping (Bool) -> Void = { _ in },
+                showOnboarding: @escaping () -> Void = {},
+                open: @escaping (SettingsLink) -> Void = { _ in })
+    {
+        self.requestPermission = requestPermission
+        self.setLevelMonitoring = setLevelMonitoring
+        self.showOnboarding = showOnboarding
+        self.open = open
+    }
+    /// 旧写法：带下载回调。模型随安装包自带，应用里没有下载（D25），两个下载回调会被忽略。
+    @available(*, deprecated, message: "模型随安装包自带，没有下载（D25）。去掉 downloadEngine、cancelDownload 两个参数")
+    public init(downloadEngine _: @escaping (String) -> Void,
+                cancelDownload _: @escaping (String) -> Void = { _ in },
                 requestPermission: @escaping (PermissionKind) -> Void = { _ in },
                 setLevelMonitoring: @escaping (Bool) -> Void = { _ in },
                 showOnboarding: @escaping () -> Void = {},
                 open: @escaping (SettingsLink) -> Void = { _ in })
     {
-        self.downloadEngine = downloadEngine
-        self.cancelDownload = cancelDownload
-        self.requestPermission = requestPermission
-        self.setLevelMonitoring = setLevelMonitoring
-        self.showOnboarding = showOnboarding
-        self.open = open
+        self.init(requestPermission: requestPermission, setLevelMonitoring: setLevelMonitoring,
+                  showOnboarding: showOnboarding, open: open)
     }
 }
 
@@ -252,17 +266,26 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
 /// 预览和演示用的假数据。
 public enum SettingsSamples {
     public static let values = SettingsValues(
-        selectedEngineID: "qwen-1.7b-8bit",
+        selectedEngineID: "full",
         text: TextProcessingSettings(replacements: [
             ReplacementRule(from: "赛亚诺", to: "Cyano"),
-            ReplacementRule(from: "千问", to: "Qwen"),
+            ReplacementRule(from: "苹果", to: "Apple"),
         ])
     )
 
+    /// 假的第三方声明。正式内容由 App 按实际打包的模型和库给出。
+    public static let notices = [
+        ThirdPartyNotice(name: "示例语音识别模型", source: "https://example.com/model\nCopyright 2025 示例作者",
+                         license: "Apache License 2.0",
+                         text: "Licensed under the Apache License, Version 2.0 (the \"License\"); you may not use this file except in compliance with the License. You may obtain a copy of the License at\n\n    http://www.apache.org/licenses/LICENSE-2.0\n\nUnless required by applicable law or agreed to in writing, software distributed under the License is distributed on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied."),
+        ThirdPartyNotice(name: "示例开源库", source: "https://example.com/library", license: "MIT License",
+                         text: "Permission is hereby granted, free of charge, to any person obtaining a copy of this software …"),
+    ]
+
     public static let status = SettingsStatus(
         engines: [
-            EngineOption(id: "qwen-1.7b-8bit", title: "标准 · 千问 1.7B（8-bit）", detail: "准确度最高，约 2.3 GB", sizeLabel: "2.3 GB", state: .ready, memoryBytes: 2_100_000_000),
-            EngineOption(id: "qwen-0.6b-8bit", title: "轻量 · 千问 0.6B（8-bit）", detail: "更快、更省内存，准确度略低", sizeLabel: nil, state: .notDownloaded),
+            EngineOption(id: "full", tier: .full, state: .ready, sizeLabel: "2.3 GB", memoryBytes: 2_100_000_000),
+            EngineOption(id: "light", tier: .light, state: .downloaded, sizeLabel: "1.0 GB"),
         ],
         microphones: MenuBarSamples.microphones,
         systemDefaultMicrophoneName: "MacBook Pro 麦克风",
@@ -272,7 +295,8 @@ public enum SettingsSamples {
             PermissionItem(kind: .accessibility, state: .granted),
             PermissionItem(kind: .inputMonitoring, state: .denied),
         ],
-        appVersion: "0.1.0"
+        appVersion: "0.1.0",
+        thirdPartyNotices: notices
     )
 
     /// 同上，但当前模型闲置后已从内存释放。
@@ -280,6 +304,13 @@ public enum SettingsSamples {
         var s = status
         s.engines[0].state = .released
         s.engines[0].memoryBytes = nil
+        return s
+    }()
+
+    /// 同上，但快捷键不可用（App 传来的原因）。
+    public static let hotkeyBroken: SettingsStatus = {
+        var s = status
+        s.hotkeyIssue = "“⌥ Space”不可用：已被系统或其他应用占用。仍使用 右 ⌘ ×2"
         return s
     }()
 }

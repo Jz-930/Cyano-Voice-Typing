@@ -30,10 +30,14 @@ app_x=170
 folder_x=470
 icon_y=190
 
+lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 work="$(mktemp -d "${output:h}/.make-dmg.XXXXXXXX")"
+: > "$work/.metadata_never_index"
 mountpoint="$work/mount"
+# 成功或失败都卸载、清掉中间映像；挂载期间访达会把里面的应用登记给系统，卸载前撤销。
 cleanup() {
     if [[ -d "$mountpoint" ]] && /sbin/mount | grep -qF " on $mountpoint "; then
+        "$lsregister" -u "$mountpoint/$app_name" 2> /dev/null || true
         /usr/bin/hdiutil detach "$mountpoint" -quiet || /usr/bin/hdiutil detach "$mountpoint" -force -quiet || true
     fi
     /bin/rm -rf "$work"
@@ -65,6 +69,8 @@ size_mib=$(( app_kib / 1024 + 200 ))
 /usr/bin/hdiutil create -quiet -size "${size_mib}m" -fs HFS+ -volname "$volume_name" -type UDIF "$work/rw.dmg"
 mkdir "$mountpoint"
 /usr/bin/hdiutil attach -quiet -readwrite -noverify -noautoopen -mountpoint "$mountpoint" "$work/rw.dmg"
+# 制作期间不让系统索引这个卷，卸载前再去掉标记，最终映像里不带它。
+: > "$mountpoint/.metadata_never_index"
 
 # 3. 放进应用、"应用程序"快捷方式、背景和卷图标。
 /usr/bin/ditto "$app" "$mountpoint/$app_name"
@@ -125,7 +131,9 @@ done
 /bin/cp "$work/VolumeIcon.icns" "$mountpoint/.VolumeIcon.icns"
 /usr/bin/SetFile -a V "$mountpoint/.VolumeIcon.icns"
 /usr/bin/SetFile -a C "$mountpoint"
-/bin/rm -rf "$mountpoint/.fseventsd" "$mountpoint/.Trashes"
+/bin/rm -rf "$mountpoint/.fseventsd" "$mountpoint/.Trashes" "$mountpoint/.Spotlight-V100" \
+    "$mountpoint/.metadata_never_index"
+"$lsregister" -u "$mountpoint/$app_name" 2> /dev/null || true
 /bin/chmod -Rf go-w "$mountpoint" 2> /dev/null || true
 /bin/sync
 /usr/bin/hdiutil detach -quiet "$mountpoint" || /usr/bin/hdiutil detach -quiet -force "$mountpoint"

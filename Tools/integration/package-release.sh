@@ -7,6 +7,17 @@ set -euo pipefail
 export LC_ALL=C
 
 root="$(cd "$(dirname "$0")/../.." && pwd -P)"
+lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+
+# 不让系统索引这个目录，并撤销其中应用的系统登记：构建、打包留下的应用副本不该出现在系统的应用列表里。
+hide_from_system() {
+    local directory
+    for directory in "$@"; do
+        [[ -d "$directory" ]] || continue
+        : > "$directory/.metadata_never_index"
+        /usr/bin/find "$directory" -maxdepth 6 -name '*.app' -type d -prune -exec "$lsregister" -u {} \; 2> /dev/null || true
+    done
+}
 
 fail() {
     printf '打包失败：%s\n' "$*" >&2
@@ -64,6 +75,8 @@ build_app() {
     model_source="$(cd "${CYANO_MODELS_SOURCE:-$root/models}" && pwd -P)" ||
         fail "找不到本机模型源目录"
     derived="${CYANO_DERIVED_DATA:-$root/build/DerivedData}"
+    mkdir -p "$derived"
+    hide_from_system "$destination" "$derived"
     (cd "$root" && xcodegen generate --quiet)
     if ! (cd "$root" && xcodebuild -project CyanoVoiceTyping.xcodeproj -scheme CyanoVoiceTyping \
         -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath "$derived" \
@@ -71,12 +84,14 @@ build_app() {
         tail -30 "$destination/build.log" >&2
         fail "构建日志保存在 $destination/build.log"
     fi
+    hide_from_system "$derived"
     /usr/bin/ditto "$derived/Build/Products/Release/$app_name" "$destination/$app_name"
     verify_app "$destination/$app_name"
 }
 
 if [[ "$mode" == build ]]; then
     output="$(mktemp -d "$parent/CyanoVoiceTyping.XXXXXXXX")"
+    hide_from_system "$output"
     build_app "$output"
     printf '已签名应用：%s\n' "$output/$app_name"
     exit 0
@@ -88,11 +103,15 @@ commit="$(git -C "$root" rev-parse --short HEAD)"
 output="$parent/$commit"
 [[ ! -e "$output" ]] || fail "$output 已存在，不覆盖"
 work="$(mktemp -d "$parent/.release-$commit.XXXXXXXX")"
+: > "$work/.metadata_never_index"
 mountpoint="$work/mount"
+# 成功或失败都清掉工作目录里的应用副本和中间映像，只留 dist/<提交号>/ 里的最终产物。
 cleanup() {
     if [[ -d "$mountpoint" ]] && /sbin/mount | grep -qF " on $mountpoint "; then
+        "$lsregister" -u "$mountpoint/$app_name" 2> /dev/null || true
         /usr/bin/hdiutil detach "$mountpoint" -quiet || /usr/bin/hdiutil detach "$mountpoint" -force -quiet || true
     fi
+    hide_from_system "$work"
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -111,6 +130,7 @@ verify_app "$mountpoint/$app_name"
 for file in .DS_Store .background/background.tiff .VolumeIcon.icns; do
     [[ -s "$mountpoint/$file" ]] || fail "映像里缺少 $file"
 done
+"$lsregister" -u "$mountpoint/$app_name" 2> /dev/null || true
 /usr/bin/hdiutil detach -quiet "$mountpoint"
 
 # 拆分段：给以后上传用，每段小于 2 GB。合并后与映像逐字节相同。
@@ -142,4 +162,6 @@ printf '%s\n' "$guide" > "$work/安装说明.md"
 
 mkdir "$output"
 /bin/mv "$work/$dmg_name" "$work/SHA256SUMS" "$work/安装说明.md" "$work/拆分段" "$output/"
+# 本次构建的 Release 产物也撤销登记；派生数据目录已标记不索引。
+hide_from_system "${CYANO_DERIVED_DATA:-$root/build/DerivedData}"
 printf '版本 %s（提交 %s）：%s\n' "$version" "$commit" "$output"

@@ -18,11 +18,12 @@ settings:
 packages:
   SystemKit:
     path: Packages/SystemKit
-  # TODO(实现方): B-02 接入其余三个本地包（各线交回后取消注释，并在下面 dependencies 里加上）：
-  # VoiceCore:
-  #   path: Packages/VoiceCore
-  # VoiceEngines:
-  #   path: Packages/VoiceEngines
+  VoiceCore:
+    path: Packages/VoiceCore
+  VoiceEngines:
+    path: Packages/VoiceEngines
+  # TODO(实现方): 界面线交回 VoiceUI 后取消注释，并在下面 dependencies 里加上；
+  # 再把 App/Sources/AppModel.swift 里的 panelFactory 换成 VoiceUI 的实现（见 IntegrationPoints.swift）。
   # VoiceUI:
   #   path: Packages/VoiceUI
 
@@ -37,6 +38,8 @@ targets:
       - path: App/Sources
     dependencies:
       - package: SystemKit
+      - package: VoiceCore
+      - package: VoiceEngines
     settings:
       base:
         PRODUCT_NAME: CyanoVoiceTyping

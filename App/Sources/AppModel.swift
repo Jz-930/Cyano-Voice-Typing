@@ -539,7 +539,8 @@ final class AppModel {
                     return (login, removedLegacyCache)
                 }.value
                 loginItem = result.0
-                switch (loginItem.enabled, result.1) {
+                let loginNeedsAttention = loginItem.enabled || loginItem.issue != nil
+                switch (loginNeedsAttention, result.1) {
                 case (true, false): resetIssue = String(localized: "设置和词表已清空。登录项和旧调试缓存未能清理。")
                 case (true, true): resetIssue = String(localized: "设置和词表已清空。登录项未能移除。")
                 case (false, false): resetIssue = String(localized: "设置和词表已清空。旧调试缓存未能清理。")

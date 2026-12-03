@@ -21,6 +21,11 @@ final class DebugTriggers {
         register("selfCheckRecordingStart") { [weak model] in
             Task { await model?.debugCheckStartDuringTransition() }
         }
+        for seconds in [4, 12] {
+            register("micDictation.\(seconds)") { [weak model] in
+                Task { await model?.runMicrophoneSession(seconds: Double(seconds)) }
+            }
+        }
         register("cancel") { [weak model] in model?.cancelSession() }
         register("engine.primary") { [weak model] in model?.chooseEngine(.primary) }
         register("engine.lightweight") { [weak model] in model?.chooseEngine(.lightweight) }

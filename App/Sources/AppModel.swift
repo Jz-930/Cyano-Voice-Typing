@@ -162,7 +162,8 @@ final class AppModel {
             report: { policy.lastOutcome = $0 }
         )
         #if DEBUG
-            let audio: any AudioSource = DebugDictation.isIsolated ? scriptedInput : microphone
+            let audio: any AudioSource = DebugDictation.isIsolated && !DebugDictation.usesRealMicrophone
+                ? scriptedInput : microphone
             let target: any TextDelivering = DebugDictation.isIsolated ? testTarget : systemDelivery
         #else
             let audio = microphone
@@ -387,7 +388,7 @@ final class AppModel {
 
     private var recordingPermission: PermissionStatus {
         #if DEBUG
-            if DebugDictation.isIsolated { return .granted }
+            if DebugDictation.isIsolated, !DebugDictation.usesRealMicrophone { return .granted }
         #endif
         return Permissions.status(of: .microphone)
     }
@@ -1093,6 +1094,43 @@ final class AppModel {
             DebugDictation.log.notice("隔离合成听写完成：已送达=\(delivered)，耗时=\(elapsed)毫秒")
             if !delivered { controller.cancel() }
             await scriptedInput.discardQueuedSamples()
+            try? await Task.sleep(for: .milliseconds(600))
+        }
+
+        /// 隔离进程里用真实麦克风走一遍"开始、录几秒、结束"。文字写进专用测试窗口，日志只记结果和数字。
+        func runMicrophoneSession(seconds: Double) async {
+            guard DebugDictation.usesRealMicrophone, !scriptedRunActive, !isQuitting, !isResetting else { return }
+            if case .failed = controller.phase { cancelSession() }
+            guard controller.phase == .idle else { return }
+            scriptedRunActive = true
+            scriptedEvent = nil
+            defer {
+                scriptedEvent = nil
+                scriptedRunActive = false
+                testTarget.clear()
+            }
+            testTarget.open()
+            let engineWasReady = controller.engineState == .ready
+            let start = ContinuousClock.now
+            requestRecording()
+            try? await Task.sleep(for: .seconds(seconds))
+            if scriptedEvent == nil, controller.phase == .recording { controller.stop() }
+            let stop = ContinuousClock.now
+            while !isQuitting, scriptedEvent == nil, startTask != nil || controller.phase != .idle,
+                  ContinuousClock.now - stop < .seconds(60) {
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+            let result = switch scriptedEvent {
+            case .delivered: "已送达"
+            case .emptyResult: "没有识别到文字"
+            case .cancelled: "已取消"
+            case let .failed(failure): "失败(\(failure.kind))"
+            case nil: "没有结果"
+            }
+            let recorded = String(format: "%.1f", controller.recordedDuration)
+            let elapsed = Int((ContinuousClock.now - start) / .milliseconds(1))
+            DebugDictation.log.notice("隔离真实麦克风听写完成：结果=\(result, privacy: .public)，录音=\(recorded, privacy: .public)秒，开始时模型已就绪=\(engineWasReady)，耗时=\(elapsed)毫秒")
+            if controller.phase != .idle { cancelSession() }
             try? await Task.sleep(for: .milliseconds(600))
         }
     #endif

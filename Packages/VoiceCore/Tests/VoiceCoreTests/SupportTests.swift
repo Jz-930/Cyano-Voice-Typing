@@ -27,6 +27,14 @@ struct TextPostProcessorTests {
         #expect(TextPostProcessor(settings: .init(removeFillers: false)).process("嗯，好的") == "嗯，好的")
     }
 
+    @Test func 独立指代以及词在回答中时保留() {
+        let processor = TextPostProcessor()
+        #expect(processor.process("那个。") == "那个。")
+        #expect(processor.process("嗯，那个。") == "那个。")
+        #expect(processor.process("我选 那个，继续下一项。") == "我选 那个，继续下一项。")
+        #expect(processor.process("嗯，那个，先检查。") == "先检查。")
+    }
+
     @Test func 收起口吃而保留固有重复() {
         let processor = TextPostProcessor()
         #expect(processor.process("我我我觉得我们我们应该检查这个这个方案。") == "我觉得我们应该检查这个方案。")
@@ -44,6 +52,13 @@ struct TextPostProcessorTests {
                 "访问 https://example.org/a?q=x,y 或联系 hello@example.org； 示例。")
         #expect(half.process("甲、乙（结束）！之后。") == "甲,乙(结束)!之后.")
         #expect(TextPostProcessor().process("中,英。") == "中,英。")
+    }
+    @Test func 裸域名查询参数和含中文标点的网址路径保留() {
+        let full = TextPostProcessor(settings: .init(punctuation: .fullWidth))
+        let half = TextPostProcessor(settings: .init(punctuation: .halfWidth))
+        #expect(full.process("打开 example.org/a?q=x,y 然后, 确认.") == "打开 example.org/a?q=x,y 然后， 确认。")
+        #expect(half.process("打开 https://example.org/甲、乙 然后，确认。") == "打开 https://example.org/甲、乙 然后,确认.")
+        #expect(half.process("打开 example.org/甲、乙 然后，确认。") == "打开 example.org/甲、乙 然后,确认.")
     }
 
 }

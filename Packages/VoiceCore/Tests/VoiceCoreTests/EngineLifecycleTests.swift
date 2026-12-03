@@ -41,7 +41,7 @@ private actor GatedEngine: SpeechEngine {
 
     func unload() async {
         unloadCount += 1
-        if blockUnload { await withCheckedContinuation { unloadGate = $0 } }
+        if blockUnload, unloadCount == 1 { await withCheckedContinuation { unloadGate = $0 } }
         state = .unloaded
     }
 
@@ -119,6 +119,24 @@ struct EngineLifecycleTests {
         await waitUntil(3, "重载后送达") { controller.phase == .idle }
         #expect(await engine.prepareCount == 2)
         #expect(await delivery.texts.count == 1)
+        controller.shutdown()
+    }
+
+    @Test func 等同一引擎释放的请求共用一次卸载() async {
+        let engine = GatedEngine("释放去重", blockUnload: true)
+        let controller = RecordingSessionController(engine: engine, audioSource: ScriptedAudioSource(),
+            delivery: RecordingDelivery(), settings: RecordingSessionControllerTests.fastSettings())
+        controller.prepareEngine()
+        await waitUntil(3, "已有可释放的模型") { controller.engineState == .ready }
+        let first = Task { await controller.unloadEngine() }
+        await waitUntil(3, "第一次卸载等待中") { await engine.unloadCount == 1 }
+        let second = Task { await controller.unloadEngine() }
+        try? await Task.sleep(for: .milliseconds(30))
+        await engine.allowUnload()
+        await first.value
+        await second.value
+        #expect(await engine.unloadCount == 1)
+        #expect(controller.engineState == .unloaded)
         controller.shutdown()
     }
 

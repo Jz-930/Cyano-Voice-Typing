@@ -282,3 +282,30 @@ struct PasteboardTests {
     }
 
 }
+
+@Suite("输入法组字与送达")
+struct InputCompositionTests {
+    @Test func 英文布局允许原生粘贴和显式直写() {
+        let composition = InputComposition(sourceCanCompose: false, localMarkedText: nil)
+        #expect(composition.allowsSelectionWrite)
+        #expect(!composition.requiresManualPaste)
+    }
+
+    @Test func 拼音已选但控件确认空闲时允许粘贴() {
+        let composition = InputComposition(sourceCanCompose: true, localMarkedText: false)
+        #expect(composition.allowsSelectionWrite)
+        #expect(!composition.requiresManualPaste)
+    }
+
+    @Test func 控件确认已有组字时改为手动粘贴() {
+        let composition = InputComposition(sourceCanCompose: true, localMarkedText: true)
+        #expect(!composition.allowsSelectionWrite)
+        #expect(composition.requiresManualPaste)
+    }
+
+    @Test func 跨进程未知组字状态时允许原生粘贴() {
+        let composition = InputComposition(sourceCanCompose: true, localMarkedText: nil)
+        #expect(!composition.allowsSelectionWrite)
+        #expect(!composition.requiresManualPaste)
+    }
+}

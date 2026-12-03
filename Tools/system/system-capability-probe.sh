@@ -25,7 +25,12 @@ APP="$DERIVED/Build/Products/Debug/SystemCapabilityProbe.app"
 if (( $# == 1 )); then
   open -n -W --stdout "$LOG" --stderr "$LOG" "$APP" --args --window
 else
-  # 直接运行无窗口探针，便于锁屏环境取回执；权限值仅代表本次启动进程。
-  "$APP/Contents/MacOS/SystemCapabilityProbe" > "$LOG" 2>&1
+  if open -n -g -W --stdout "$LOG" --stderr "$LOG" "$APP" && [[ -s "$LOG" ]]; then
+    print '运行身份：LaunchServices'
+  else
+    # 锁屏时可能无法由 LaunchServices 启动。直接执行仅能反映探针启动进程的权限。
+    print '运行身份：直接执行（LaunchServices 未返回回执）'
+    "$APP/Contents/MacOS/SystemCapabilityProbe" > "$LOG" 2>&1
+  fi
 fi
 cat "$LOG"

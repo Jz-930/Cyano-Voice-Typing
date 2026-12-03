@@ -92,7 +92,7 @@ struct BenchReport: Codable {
     var footprintAfterRecognitionGiB: Double
     var longform: [AccuracyResult]
     var longformBySentence: [AccuracyResult]
-    var cadenceAt25Seconds: [Double]
+    var cadenceAt25Seconds: PreviewCadenceReport
     var growingPreview: [TimingResult]
     var growingFinal: [TimingResult]
     var accuracy: [AccuracyResult]
@@ -193,7 +193,9 @@ struct BenchRun {
             growingFinal.append(try await timing("最终 \(Int(target)) 秒", truncate(passage, target), times: runs))
         }
         let cadence = await measurePreviewCadence(samples: truncate(passage, 25), engine: engine)
-        log("20～25 秒间预览刷新间隔：\(cadence.map { String(format: "%.3f", $0) }.joined(separator: " / ")) 秒")
+        let gaps = cadence.publicationGaps.map { String(format: "%.3f", $0) }.joined(separator: " / ")
+        log("20～25 秒窗口内模型返回 \(cadence.modelCompletions) 次，控制器文字更新 \(cadence.publicationCount) 次")
+        log("含窗口首尾的控制器文字更新间隔：\(gaps) 秒")
 
         // 6. 三类语料的准确率：指定语言、自动判断各一遍
         var accuracy: [AccuracyResult] = []

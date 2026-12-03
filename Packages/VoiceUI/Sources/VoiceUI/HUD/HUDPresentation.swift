@@ -254,18 +254,16 @@ public enum HUDText {
 /// 窗口摆放的几何计算。坐标用 AppKit 的全局坐标（原点在左下，y 向上）。
 /// 取光标框、摆窗口是系统线的事；这里只把"画布怎么对准光标"算清楚，免得两边各算一套。
 public enum HUDLayout {
-    /// 根据光标框和屏幕可见区域决定摆法。拿不到光标框（nil）时用 `fallback`（默认程序坞上方，D17）。
-    public static func placement(caretRect: CGRect?, visibleFrame: CGRect,
-                                 fallback: HUDPlacement = .aboveDock) -> HUDPlacement
-    {
-        guard let caretRect, !caretRect.isNull, !caretRect.isInfinite else { return fallback }
+    /// 根据光标框和屏幕可见区域决定摆法。拿不到光标框（nil）时退到屏幕底部正中、程序坞上方（D17）。
+    public static func placement(caretRect: CGRect?, visibleFrame: CGRect) -> HUDPlacement {
+        guard let caretRect, !caretRect.isNull, !caretRect.isInfinite else { return .aboveDock }
         let needed = HUDMetrics.caretGap + HUDMetrics.cardHeightTwoLines + 8
         return caretRect.minY - needed >= visibleFrame.minY ? .caretBelow : .caretAbove
     }
 
     /// 窗口框。窗口大小恒为 `HUDMetrics.canvasSize`。
     /// - 跟随光标：内容左缘对齐光标左缘，在光标框下方（或上方）`caretGap` 处；右边放不下时整体左移。
-    /// - 固定位置：水平居中；离程序坞 `dockGap` / 离菜单栏 `menuBarGap`。
+    /// - 固定位置：水平居中，离程序坞 `dockGap`。
     public static func windowFrame(placement: HUDPlacement, caretRect: CGRect?, visibleFrame: CGRect) -> CGRect {
         let size = HUDMetrics.canvasSize
         let m = HUDMetrics.canvasMargin
@@ -287,9 +285,6 @@ public enum HUDLayout {
         case .aboveDock:
             origin.x = visibleFrame.midX - size.width / 2
             origin.y = visibleFrame.minY + HUDMetrics.dockGap - m
-        case .belowMenuBar:
-            origin.x = visibleFrame.midX - size.width / 2
-            origin.y = visibleFrame.maxY - HUDMetrics.menuBarGap + m - size.height
         }
         return CGRect(origin: CGPoint(x: origin.x.rounded(), y: origin.y.rounded()), size: size)
     }

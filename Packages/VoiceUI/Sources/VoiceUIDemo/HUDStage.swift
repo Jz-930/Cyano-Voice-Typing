@@ -38,7 +38,7 @@ struct HUDStage: View {
     }
 
     /// 真浮窗该放在哪里：把舞台上的假光标换算成屏幕坐标，再用包里的 `HUDLayout.windowFrame` 算。
-    /// 固定位置的两种摆法用的是真屏幕的程序坞上方 / 菜单栏下方。
+    /// 固定位置用的是真屏幕的程序坞上方。
     private var panelFrame: CGRect {
         let caretRect = CGRect(x: stageScreenRect.minX + caret.x, y: stageScreenRect.maxY - caret.y, width: 1.5, height: 18)
         return HUDLayout.windowFrame(placement: placement, caretRect: caretRect, visibleFrame: screenVisibleFrame)
@@ -86,8 +86,6 @@ struct HUDStage: View {
             return CGSize(width: caret.x - m, height: caret.y - 18 - HUDMetrics.caretGap + m - canvas.height)
         case .aboveDock:
             return CGSize(width: (stage.width - canvas.width) / 2, height: stage.height - 34 - 14 + m - canvas.height)
-        case .belowMenuBar:
-            return CGSize(width: (stage.width - canvas.width) / 2, height: 8 - m)
         }
     }
 

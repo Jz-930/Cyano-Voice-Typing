@@ -88,17 +88,15 @@ public struct HUDView: View {
         case .caretBelow: .topLeading
         case .caretAbove: .bottomLeading
         case .aboveDock: .bottom
-        case .belowMenuBar: .top
         }
     }
 
-    /// 出现和消失时缩放的原点：跟随光标时是靠光标的那一角，固定位置时是靠屏幕边的那一边中点。
+    /// 出现和消失时缩放的原点：跟随光标时是靠光标的那一角，固定位置时是底边中点。
     static func dotAnchor(for placement: HUDPlacement) -> UnitPoint {
         switch placement {
         case .caretBelow: .topLeading
         case .caretAbove: .bottomLeading
         case .aboveDock: .bottom
-        case .belowMenuBar: .top
         }
     }
 

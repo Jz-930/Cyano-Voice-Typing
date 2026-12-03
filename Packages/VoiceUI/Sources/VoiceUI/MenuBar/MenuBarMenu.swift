@@ -88,7 +88,7 @@ public struct MenuBarLabel: View {
     }
 }
 
-/// 菜单栏图标的各种样子。都从标志规范的模板图标画出来（`Resources/Assets.xcassets/MenuBarIcon`），
+/// 菜单栏图标的各种样子。都从同一张模板图标画出来（经 `BrandAssets` 取，资源里没有时是系统的麦克风符号），
 /// 图形本身不改；结果仍是模板图像，由系统按菜单栏明暗着色。
 public enum MenuBarIcon {
     /// 图标边长（点）。
@@ -96,8 +96,7 @@ public enum MenuBarIcon {
 
     @MainActor
     public static func image(for style: MenuBarIconStyle) -> NSImage {
-        let base = Bundle.module.image(forResource: "MenuBarIcon") ?? NSImage(size: NSSize(width: side, height: side))
-        base.size = NSSize(width: side, height: side)
+        let base = BrandAssets.menuBarIcon(side: side)
         let image: NSImage
         switch style {
         case .idle:

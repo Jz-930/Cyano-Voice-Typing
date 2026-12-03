@@ -9,5 +9,5 @@ cd "$PKG"
 xcodebuild -scheme VoiceUI-Package -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath "$ROOT/build/voiceui" test > "$ROOT/build/voiceui-test.log" 2>&1
 code=$?
-grep -E "error:|✘|failed|Test run with|TEST (SUCCEEDED|FAILED)|BUILD FAILED" "$ROOT/build/voiceui-test.log" | sort -u | tail -40
+grep -E "error:|✘|failed|Test run with|TEST (SUCCEEDED|FAILED)|BUILD FAILED" "$ROOT/build/voiceui-test.log" | grep -v "CoreUI:" | sort -u | tail -40
 exit $code

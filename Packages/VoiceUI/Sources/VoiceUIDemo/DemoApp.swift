@@ -110,8 +110,7 @@ struct DemoRoot: View {
                 Picker("摆法", selection: $demo.placement) {
                     Text("光标下方").tag(HUDPlacement.caretBelow)
                     Text("光标上方").tag(HUDPlacement.caretAbove)
-                    Text("程序坞上方").tag(HUDPlacement.aboveDock)
-                    Text("菜单栏下方").tag(HUDPlacement.belowMenuBar)
+                    Text("屏幕底部").tag(HUDPlacement.aboveDock)
                 }
                 .frame(width: 150)
                 Toggle("花哨壁纸", isOn: $demo.busyWall)

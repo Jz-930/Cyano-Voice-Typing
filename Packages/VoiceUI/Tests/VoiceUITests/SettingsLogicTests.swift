@@ -1,3 +1,4 @@
+import AppKit
 import Testing
 @testable import VoiceUI
 
@@ -161,6 +162,20 @@ struct MenuBarStateTests {
         #expect(MenuBarMenu.note(for: downloading) == "下载中 48%")
     }
 
+    @Test("图标按固定名字取；取不到时的后备也是同样大小的模板图像")
+    @MainActor
+    func brandAssets() {
+        #expect(BrandAssets.menuBarIconName == "MenuBarIcon")
+        #expect(BrandAssets.appIconName == "AppIconArt")
+        for image in [BrandAssets.menuBarIcon(side: 18), BrandAssets.fallbackMenuBarIcon(side: 18)] {
+            #expect(image.isTemplate)
+            #expect(image.size == CGSize(width: 18, height: 18))
+        }
+        // 后备用的系统符号在这台系统上确实存在。
+        #expect(NSImage(systemSymbolName: BrandAssets.fallbackMenuBarSymbol, accessibilityDescription: nil) != nil)
+        #expect(NSImage(systemSymbolName: BrandAssets.fallbackAppIconSymbol, accessibilityDescription: nil) != nil)
+    }
+
     @Test("菜单栏图标四种样子都画得出来，都是模板图像")
     @MainActor
     func icons() {
@@ -191,7 +206,9 @@ struct SettingsLogicTests {
         #expect(HUDPositionPreference.followCaret.placement(caretAvailable: true, caretFitsBelow: false) == .caretAbove)
         #expect(HUDPositionPreference.followCaret.placement(caretAvailable: false) == .aboveDock)
         #expect(HUDPositionPreference.aboveDock.placement(caretAvailable: true) == .aboveDock)
-        #expect(HUDPositionPreference.belowMenuBar.placement(caretAvailable: true) == .belowMenuBar)
+        // 设置里只有两个选项：跟随光标（默认）、固定在屏幕底部。
+        #expect(HUDPositionPreference.allCases == [.followCaret, .aboveDock])
+        #expect(HUDPositionPreference.allCases.map(\.title) == ["跟随文字光标", "固定在屏幕底部"])
         #expect(SettingsValues().hudPosition == .followCaret)
     }
 

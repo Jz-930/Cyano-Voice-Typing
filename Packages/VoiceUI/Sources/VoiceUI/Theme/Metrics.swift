@@ -42,9 +42,8 @@ public enum HUDMetrics {
 
     /// 跟随光标时，浮窗在光标框下方（或上方）留的空。
     public static let caretGap: CGFloat = 6
-    /// 固定位置时离程序坞 / 菜单栏的距离（与 SystemKit `PanelAnchor` 的默认值一致）。
+    /// 固定位置时离程序坞的距离（与 SystemKit `PanelAnchor.aboveDock` 的默认值一致）。
     public static let dockGap: CGFloat = 48
-    public static let menuBarGap: CGFloat = 8
 
     /// 画布四周留给阴影和弹性过冲的空。
     public static let canvasMargin: CGFloat = 18

@@ -9,7 +9,7 @@ import VoiceUI
 ///             --state 0…8            直接显示第几个状态（和时间线二选一）
 ///             --speed 0.25           播放速度
 ///             --appearance light|dark
-///             --placement caretBelow|caretAbove|aboveDock|belowMenuBar
+///             --placement caretBelow|caretAbove|aboveDock
 ///             --wall plain|busy
 ///             --reduce-motion --reduce-transparency
 ///             --page general|recognition|text|permissions|about   设置窗口停在哪一页

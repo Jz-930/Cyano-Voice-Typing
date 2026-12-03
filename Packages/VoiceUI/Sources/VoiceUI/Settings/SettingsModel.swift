@@ -6,12 +6,12 @@ import Foundation
 // - `SettingsActions`：不是"改一个值"的动作（下载模型、去授权）。
 // 本包不直接读写设置存储。
 
-/// 浮窗位置的用户偏好（D17）。
+/// 浮窗位置的用户偏好（D17）。只有两种：跟随光标，或固定在屏幕底部。
 public enum HUDPositionPreference: String, CaseIterable, Identifiable, Codable, Sendable {
-    /// 跟随文字光标；拿不到光标位置时退到程序坞上方。默认。
+    /// 跟随文字光标；拿不到光标位置时退到屏幕底部。默认。
     case followCaret
+    /// 固定在屏幕底部正中、程序坞上方。
     case aboveDock
-    case belowMenuBar
 
     public var id: String { rawValue }
 
@@ -19,7 +19,6 @@ public enum HUDPositionPreference: String, CaseIterable, Identifiable, Codable, 
         switch self {
         case .followCaret: Strings.Settings.positionCaret
         case .aboveDock: Strings.Settings.positionDock
-        case .belowMenuBar: Strings.Settings.positionMenuBar
         }
     }
 
@@ -27,7 +26,6 @@ public enum HUDPositionPreference: String, CaseIterable, Identifiable, Codable, 
         switch self {
         case .followCaret: Strings.Settings.positionCaretNote
         case .aboveDock: Strings.Settings.positionDockNote
-        case .belowMenuBar: Strings.Settings.positionMenuBarNote
         }
     }
 
@@ -39,7 +37,6 @@ public enum HUDPositionPreference: String, CaseIterable, Identifiable, Codable, 
             guard caretAvailable else { return .aboveDock }
             return caretFitsBelow ? .caretBelow : .caretAbove
         case .aboveDock: return .aboveDock
-        case .belowMenuBar: return .belowMenuBar
         }
     }
 }

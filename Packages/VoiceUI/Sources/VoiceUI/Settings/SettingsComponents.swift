@@ -196,21 +196,3 @@ struct ComboRecorder: View {
         var token: Any?
     }
 }
-
-/// 应用图标：从标志规范复制来的满版方形图，这里加圆角（系统图标的圆角比例）。
-public struct AppIconArt: View {
-    private let size: CGFloat
-
-    public init(size: CGFloat = 64) { self.size = size }
-
-    public var body: some View {
-        Image("AppIconArt", bundle: .module)
-            .resizable()
-            .interpolation(.high)
-            .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.2237, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: size * 0.2237, style: .continuous).strokeBorder(.black.opacity(0.08), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
-            .accessibilityHidden(true)
-    }
-}

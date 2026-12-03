@@ -107,11 +107,9 @@ enum Strings {
         // 通用
         static var hudPosition: String { String(localized: "浮窗位置", bundle: .module) }
         static var positionCaret: String { String(localized: "跟随文字光标", bundle: .module) }
-        static var positionCaretNote: String { String(localized: "出现在正在输入的地方；拿不到光标位置的应用里改到程序坞上方", bundle: .module) }
-        static var positionDock: String { String(localized: "程序坞上方", bundle: .module) }
-        static var positionDockNote: String { String(localized: "固定在屏幕底部正中", bundle: .module) }
-        static var positionMenuBar: String { String(localized: "菜单栏下方", bundle: .module) }
-        static var positionMenuBarNote: String { String(localized: "固定在屏幕顶部正中", bundle: .module) }
+        static var positionCaretNote: String { String(localized: "出现在正在输入的地方；拿不到光标位置时改到屏幕底部", bundle: .module) }
+        static var positionDock: String { String(localized: "固定在屏幕底部", bundle: .module) }
+        static var positionDockNote: String { String(localized: "程序坞上方正中，不跟随光标", bundle: .module) }
         static var delivery: String { String(localized: "文字输入", bundle: .module) }
         static var restoreClipboard: String { String(localized: "输入后恢复剪贴板", bundle: .module) }
         static var restoreClipboardNote: String { String(localized: "文字经剪贴板粘贴到光标处，完成后把剪贴板换回原来的内容", bundle: .module) }

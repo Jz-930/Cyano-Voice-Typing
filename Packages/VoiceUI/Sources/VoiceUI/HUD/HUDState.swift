@@ -93,10 +93,9 @@ public enum HUDPlacement: String, Equatable, Sendable, CaseIterable {
     case caretBelow
     /// 光标下方放不下时改到光标上方，卡片朝上长。
     case caretAbove
-    /// 固定在程序坞上方正中。拿不到光标位置时的退路（D17），也可由用户在设置里选。
+    /// 固定在屏幕底部正中、程序坞上方。拿不到光标位置时的退路（D17），也可由用户在设置里选。
+    /// 固定位置只有这一种：用户明确不要放在屏幕上方。
     case aboveDock
-    /// 固定在菜单栏下方正中。
-    case belowMenuBar
 
     /// 是否跟随光标。
     public var followsCaret: Bool { self == .caretBelow || self == .caretAbove }

@@ -17,7 +17,7 @@ Cyano Voice Typing 的界面：浮窗（方向 C · 光标气泡）、菜单栏�
 | `Sources/VoiceUI/Onboarding/` | `OnboardingState`、`OnboardingView` |
 | `Sources/VoiceUI/Shared/` | 菜单、设置、引导共用的类型：`EngineOption`、`MicrophoneOption`、`PermissionKind` 等 |
 | `Sources/VoiceUI/Strings.swift`、`Resources/Localizable.xcstrings` | 文案和字符串目录（源语言简体中文） |
-| `Sources/VoiceUI/Resources/Assets.xcassets` | 从 `Design/logo/` 复制来的菜单栏模板图标、应用图标（亮暗） |
+| `Sources/VoiceUI/Resources/Brand.xcassets`、`Theme/BrandAssets.swift` | 从 `Design/logo/` 复制来的菜单栏模板图标、应用图标（亮暗），和取用它们的唯一入口 |
 | `Sources/VoiceUIDemo/` | 演示程序 |
 | `Tests/VoiceUITests/` | 纯逻辑的单元测试 |
 | `Scripts/` | `build.sh`、`test.sh`、`shot.sh`（给演示窗口截图）、`sync-strings.py` |
@@ -40,7 +40,7 @@ build/voiceui/Build/Products/Debug/VoiceUIDemo
 
 演示程序有四页（窗口顶部切换，或菜单栏"演示"菜单、⌘1–⌘4）：
 
-- **浮窗**：选一条时间线点"播放"，浮窗按真实使用的顺序自动走一遍；"全部连播"把六条时间线连起来，覆盖所有状态。可调速度（放慢到 0.1× 看衔接）、摆法（光标下方 / 上方 / 程序坞上方 / 菜单栏下方）、壁纸、外观、"减弱动态效果"、"降低透明度"。勾"用真的浮窗显示"会把浮窗放进一个不抢焦点的透明面板，浮在所有窗口之上。
+- **浮窗**：选一条时间线点"播放"，浮窗按真实使用的顺序自动走一遍；"全部连播"把六条时间线连起来，覆盖所有状态。可调速度（放慢到 0.1× 看衔接）、摆法（光标下方 / 光标上方 / 屏幕底部）、壁纸、外观、"减弱动态效果"、"降低透明度"。勾"用真的浮窗显示"会把浮窗放进一个不抢焦点的透明面板，浮在所有窗口之上。
 - **菜单栏**：图标四态；窗口里有一个能点开的菜单，屏幕右上角菜单栏里也有一个真的图标。
 - **设置窗口**、**首次引导**：按钮点了只改演示里的假状态。
 
@@ -79,7 +79,7 @@ hud.update(HUDState(phase: .listening, previewText: preview, model: .ready,
 
 窗口怎么摆（窗口机制在系统线，这里只给算好的结果）：
 
-- 摆法：`HUDLayout.placement(caretRect:visibleFrame:)`。拿不到光标框传 nil，得到 `.aboveDock`（D17）。用户在设置里选了固定位置时用 `HUDPositionPreference.placement(caretAvailable:caretFitsBelow:)`。把结果写进 `HUDState.placement`。
+- 摆法：`HUDLayout.placement(caretRect:visibleFrame:)`。拿不到光标框传 nil，得到 `.aboveDock`（屏幕底部正中、程序坞上方，D17）。固定位置只有这一种，没有放在屏幕上方的摆法。用户在设置里选了固定位置时用 `HUDPositionPreference.placement(caretAvailable:caretFitsBelow:)`。把结果写进 `HUDState.placement`。
 - 窗口框：`HUDLayout.windowFrame(placement:caretRect:visibleFrame:)`，AppKit 全局坐标，大小恒为画布大小。跟随光标时内容左缘对齐光标。
 - 鼠标：`HUDPresentation(state).acceptsMouse` 为 false 时把窗口设成 `ignoresMouseEvents = true`，免得透明的画布挡住下面的应用；为 true（带"重试"按钮）时放开。
 - `HUDModel.isOnScreen` 从出现到收起动画放完一直为 true，按它显示和撤掉窗口。
@@ -115,6 +115,17 @@ OnboardingView(state: onboardingState, actions: onboardingActions)   // 宽 560�
 - 玻璃里的内容会被玻璃外形裁切。出字时卡片宽度要跟得快（140ms），否则新字会被卡片边缘挡住。
 - 圆点和卡片放在同一个 `GlassEffectContainer` 里、间距 6：卡片长出和缩回时两块玻璃会流动相连，静止时互不粘连。
 - 裸可执行文件带落单的启动参数时，AppKit 会把它当成要打开的文件而不开默认窗口；演示程序里用 `NSTreatUnknownArgumentsAsOpen = NO` 关掉了。
+
+## 图标
+
+界面里要显示标志的地方有三处：菜单栏图标、首次引导和设置"关于"页里的应用图标。都经 `BrandAssets` 按固定名字取：
+
+| 名字 | 文件 | 来源 |
+| --- | --- | --- |
+| `MenuBarIcon` | `Resources/Brand.xcassets/MenuBarIcon.imageset/` | 主目录 `Design/logo/03-menubar/MenuBarIcon.imageset/` |
+| `AppIconArt` | `Resources/Brand.xcassets/AppIconArt.imageset/`（亮、暗各一张） | 主目录 `Design/logo/02-app-icon/AppIcon-light.svg`、`AppIcon-dark.svg` |
+
+换图标：把新文件按同样的文件名放进对应的 `.imageset` 替换掉，不用改代码。资源里没有这些文件时（整个 `Brand.xcassets` 不在也行）包照样能构建，菜单栏改用系统的麦克风符号，应用图标改成一块中性底加麦克风符号。应用本身的图标（程序坞里那个）在应用外壳的资源里，归系统线。
 
 ## 文案
 

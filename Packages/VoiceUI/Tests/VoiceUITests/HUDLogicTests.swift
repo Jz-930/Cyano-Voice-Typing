@@ -114,7 +114,8 @@ struct HUDPresentationTests {
         #expect(HUDPlacement.caretBelow.followsCaret && !HUDPlacement.caretBelow.growsUpward && !HUDPlacement.caretBelow.isCentered)
         #expect(HUDPlacement.caretAbove.followsCaret && HUDPlacement.caretAbove.growsUpward)
         #expect(!HUDPlacement.aboveDock.followsCaret && HUDPlacement.aboveDock.growsUpward && HUDPlacement.aboveDock.isCentered)
-        #expect(!HUDPlacement.belowMenuBar.growsUpward && HUDPlacement.belowMenuBar.isCentered)
+        // 固定位置只有屏幕底部一种，没有放在屏幕上方的摆法。
+        #expect(HUDPlacement.allCases == [.caretBelow, .caretAbove, .aboveDock])
     }
 }
 
@@ -265,11 +266,11 @@ struct HUDLayoutTests {
         #expect(canvas.height == 59 + m * 2)
     }
 
-    @Test("拿不到光标：退到程序坞上方（D17）")
+    @Test("拿不到光标：退到屏幕底部、程序坞上方（D17）")
     func fallback() {
         #expect(HUDLayout.placement(caretRect: nil, visibleFrame: screen) == .aboveDock)
         #expect(HUDLayout.placement(caretRect: .null, visibleFrame: screen) == .aboveDock)
-        #expect(HUDLayout.placement(caretRect: nil, visibleFrame: screen, fallback: .belowMenuBar) == .belowMenuBar)
+        #expect(HUDLayout.placement(caretRect: .infinite, visibleFrame: screen) == .aboveDock)
     }
 
     @Test("光标下方放得下就在下方，否则到上方")
@@ -302,14 +303,11 @@ struct HUDLayoutTests {
         #expect(frame.minX + m >= screen.minX)
     }
 
-    @Test("固定位置：水平居中，离程序坞 48 / 离菜单栏 8")
-    func fixedFrames() {
+    @Test("固定位置：屏幕底部水平居中，离程序坞 48")
+    func fixedFrame() {
         let dock = HUDLayout.windowFrame(placement: .aboveDock, caretRect: nil, visibleFrame: screen)
         #expect(dock.midX == screen.midX)
         #expect(dock.minY + m == screen.minY + HUDMetrics.dockGap)
-        let top = HUDLayout.windowFrame(placement: .belowMenuBar, caretRect: nil, visibleFrame: screen)
-        #expect(top.midX == screen.midX)
-        #expect(top.maxY - m == screen.maxY - HUDMetrics.menuBarGap)
     }
 }
 

@@ -53,9 +53,10 @@ final class SystemCapabilityProbe: NSObject, NSApplicationDelegate, NSWindowDele
         let editor = NSTextView()
         let matched = editor.readSelection(from: board) && editor.string == text
         editor.string = ""
+        let initiallyUnmarked = !editor.hasMarkedText()
         editor.setMarkedText("pinyin", selectedRange: NSRange(location: 6, length: 0),
                              replacementRange: NSRange(location: NSNotFound, length: 0))
-        print("独立 AppKit 控件 命名板回执=\(matched) 合成 marked text=\(editor.hasMarkedText())")
+        print("独立 AppKit 控件 命名板回执=\(matched) 空闲=\(initiallyUnmarked) 合成 marked text=\(editor.hasMarkedText())")
         let inserter = TextInserter(pasteboardName: board.name)
         let secureAtAttempt = TextInserter.isSecureInputActive()
         if secureAtAttempt {

@@ -18,7 +18,7 @@ public actor TextInserter {
         case accessibilityNotGranted
         case eventPostingNotGranted
         case requested
-        case inputMethodActive
+        case markedText
         case targetChanged
         case eventCreationFailed
     }
@@ -60,12 +60,12 @@ public actor TextInserter {
     private struct Target: Sendable {
         var pid: pid_t
         var pasteKeyCode: CGKeyCode
-        var inputMethod: Bool
+        var composition: InputComposition
 
         @MainActor static func current() -> Target? {
             guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
-            return Target(pid: app.processIdentifier, pasteKeyCode: KeystrokePoster.pasteKeyCode(),
-                          inputMethod: InputSourceInfo.isInputMethodActive())
+            let pid = app.processIdentifier
+            return Target(pid: pid, pasteKeyCode: KeystrokePoster.pasteKeyCode(), composition: InputComposition.current(in: pid))
         }
 
         var isActive: Bool {
@@ -111,6 +111,9 @@ public actor TextInserter {
 
         let generation = cancellationGeneration
         let target = method == .clipboardOnly && pasteboard.name != .general ? nil : await Target.current()
+        let element = if let target, AXIsProcessTrusted(), pasteboard.name == .general {
+            AccessibilityText.focusedElement(in: target.pid)
+        } else { nil as AXUIElement? }
         // 前一次自动粘贴等待目标读取时，后续请求顺延，避免把两次粘贴都变成后一次文字。
         while let lease = pending, lease.automatic, lease.deadline > .now, owns(lease) {
             do { try await ContinuousClock().sleep(until: lease.deadline) }
@@ -119,9 +122,6 @@ public actor TextInserter {
         guard generation == cancellationGeneration, !Task.isCancelled else { return .blocked(reason: .cancelled) }
         if secureInput() { return .blocked(reason: .secureInput) }
 
-        let element = if let target, AXIsProcessTrusted(), pasteboard.name == .general {
-            AccessibilityText.focusedElement(in: target.pid)
-        } else { nil as AXUIElement? }
         if let element, AccessibilityText.isSecure(element) { return .blocked(reason: .secureInput) }
 
         if method == .clipboardOnly || pasteboard.name != .general {
@@ -134,10 +134,11 @@ public actor TextInserter {
         guard AXIsProcessTrusted() else {
             return finalizePasteboard(text, reason: .accessibilityNotGranted, target: nil, element: nil)
         }
-        guard !target.inputMethod else {
-            return finalizePasteboard(text, reason: .inputMethodActive, target: nil, element: nil)
+        if target.composition.requiresManualPaste {
+            return finalizePasteboard(text, reason: .markedText, target: nil, element: nil)
         }
-        if method == .accessibility, let element, AccessibilityText.supportsSelectionWrite(element) {
+        if method == .accessibility, target.composition.allowsSelectionWrite,
+           let element, AccessibilityText.supportsSelectionWrite(element) {
             guard stillFocused(element, in: target) else {
                 return finalizePasteboard(text, reason: .targetChanged, target: nil, element: nil)
             }

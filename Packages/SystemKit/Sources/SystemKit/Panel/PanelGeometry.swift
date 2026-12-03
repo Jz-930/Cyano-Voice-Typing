@@ -87,3 +87,37 @@ public enum PanelGeometry {
         return PanelPlacement(screenID: best.id, relativeCenterX: rx, relativeCenterY: ry)
     }
 }
+
+// MARK: - 锚点
+
+/// 浮窗放在屏幕上的哪个位置。界面线在出三套位置方案（程序坞上方、菜单栏下方正中、跟随文字光标），
+/// 宿主只认锚点，不写死位置。
+public enum PanelAnchor: Codable, Equatable, Sendable {
+    /// 可见区域底部居中，底边离程序坞 `gap` 点（默认）。
+    case aboveDock(gap: Double = 48)
+    /// 可见区域顶部居中，顶边离菜单栏 `gap` 点。
+    case belowMenuBar(gap: Double = 8)
+    /// 贴着一个矩形（全局坐标，例如文字光标的框）：优先放在它下方，放不下就放上方；水平居中对准它。
+    case near(rect: CGRect, gap: Double = 6)
+
+    public static let `default` = PanelAnchor.aboveDock()
+}
+
+extension PanelGeometry {
+    /// 由锚点算出浮窗框，并挪回可见区域内。
+    /// - Parameter visible: 锚点所在屏幕的可见区域（`near` 用矩形所在的屏幕，其余用鼠标所在的屏幕）。
+    public static func frame(size: CGSize, anchor: PanelAnchor, visible: CGRect) -> CGRect {
+        var r = CGRect(origin: .zero, size: size)
+        switch anchor {
+        case let .aboveDock(gap):
+            r.origin = CGPoint(x: visible.midX - size.width / 2, y: visible.minY + gap)
+        case let .belowMenuBar(gap):
+            r.origin = CGPoint(x: visible.midX - size.width / 2, y: visible.maxY - gap - size.height)
+        case let .near(rect, gap):
+            r.origin.x = rect.midX - size.width / 2
+            let below = rect.minY - gap - size.height
+            r.origin.y = below >= visible.minY + margin ? below : rect.maxY + gap
+        }
+        return clamp(r, into: visible)
+    }
+}

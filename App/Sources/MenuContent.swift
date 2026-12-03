@@ -49,7 +49,11 @@ struct MenuContent: View {
             Button("演示会话：开始 / 结束") { model.toggleSession() }
             Button("显示占位浮窗") { model.showPanel() }
             Button("隐藏浮窗") { model.hidePanel() }
-            Button("恢复默认位置") { model.resetPanelPosition() }
+            Button("回到锚点位置（忘掉拖动）") { model.resetPanelPosition() }
+            Divider()
+            // 位置方案由界面线定，这里只验证宿主能按锚点摆放。
+            Button("锚点：程序坞上方") { model.setPanelAnchor(.aboveDock()) }
+            Button("锚点：菜单栏下方正中") { model.setPanelAnchor(.belowMenuBar()) }
         }
 
         Menu("调试") {

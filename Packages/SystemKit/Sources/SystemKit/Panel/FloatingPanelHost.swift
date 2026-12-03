@@ -38,13 +38,16 @@ public final class UserDefaultsPanelPlacementStore: PanelPlacementStore {
 /// 浮窗宿主：承载 SwiftUI 内容的不抢焦点面板。
 ///
 /// - 在所有桌面、全屏应用之上可见；
-/// - 可以拖动内容背景移动，松手后记住位置（按屏幕记相对位置）；
+/// - 位置由锚点决定（`PanelAnchor`：程序坞上方、菜单栏下方正中、贴着某个矩形），默认程序坞上方；
+/// - 可以拖动内容背景移动，松手后记住位置（按屏幕记相对位置），拖过之后优先用记住的位置，`resetPosition()` 回到锚点；
 /// - 显示器插拔、分辨率变化后自动挪回屏幕内；
-/// - 内容尺寸变化时保持中心不动。
+/// - 内容尺寸变化时窗口平滑变化，锚定的那条边保持不动。
 ///
 /// 尺寸跟随的做法：内容用 `onGeometryChange` 上报自己的理想尺寸，宿主在下一轮主循环再改窗口大小。
 /// 不让 NSHostingView 的约束直接驱动窗口尺寸——那样会在 AppKit 布局过程中改窗口框，
 /// 实测在 macOS 27.2 上触发 "_postWindowNeedsUpdateConstraints" 异常导致崩溃。
+// TODO(实现方): 跟随文字光标：用辅助功能取焦点元素的光标框（kAXBoundsForRangeParameterizedAttribute），
+//   换算到全局坐标后调用 setAnchor(.near(rect:))；取不到时退回默认锚点。
 // TODO(实现方): 多显示器（插拔、主屏切换、不同缩放）下的定位和记住位置只做了纯逻辑单测，未实机验证；
 //   全屏应用、台前调度、多桌面下的可见性未实测；显示/隐藏动画由界面线定。
 @MainActor
@@ -57,6 +60,7 @@ public final class FloatingPanelHost {
     private var observers: [NSObjectProtocol] = []
     /// 程序自己挪窗口时不当作用户拖动来保存。
     private var isPositioning = false
+    public private(set) var anchor: PanelAnchor = .default
 
     public var isVisible: Bool { panel.isVisible }
     public var frame: CGRect { panel.frame }
@@ -120,7 +124,14 @@ public final class FloatingPanelHost {
         panel.orderOut(nil)
     }
 
-    /// 忘掉保存的位置，回到默认位置。
+    /// 指定锚点。`forgetDraggedPosition` 为 true 时同时忘掉用户拖出来的位置，让新锚点立即生效。
+    public func setAnchor(_ anchor: PanelAnchor, forgetDraggedPosition: Bool = true) {
+        self.anchor = anchor
+        if forgetDraggedPosition { store.save(nil) }
+        reposition(animated: panel.isVisible)
+    }
+
+    /// 忘掉用户拖出来的位置，回到锚点。
     public func resetPosition() {
         store.save(nil)
         reposition()
@@ -139,27 +150,52 @@ public final class FloatingPanelHost {
         return screen.map { ScreenInfo(id: $0.stableID, visibleFrame: $0.visibleFrame) }
     }
 
-    private func reposition() {
-        guard let fallback = Self.fallbackScreen() else { return }
-        let size = currentContentSize()
-        let target = PanelGeometry.frame(size: size, placement: store.load(), screens: Self.screenInfos(), fallback: fallback)
-        setFrame(target)
+    private func reposition(animated: Bool = false) {
+        guard let target = targetFrame() else { return }
+        setFrame(target, animated: animated)
     }
 
-    /// 内容尺寸变了以后，按保存的位置重新摆放（保存的是中心点，所以中心不动），并保证在屏幕内。
+    private func targetFrame() -> CGRect? {
+        let size = currentContentSize()
+        let screens = Self.screenInfos()
+        // 用户拖过：用记住的位置。
+        if let saved = store.load(), screens.contains(where: { $0.id == saved.screenID }), let fallback = Self.fallbackScreen() {
+            return PanelGeometry.frame(size: size, placement: saved, screens: screens, fallback: fallback)
+        }
+        let visible: CGRect?
+        if case let .near(rect, _) = anchor {
+            visible = NSScreen.screens.first { $0.frame.intersects(rect) }?.visibleFrame ?? Self.fallbackScreen()?.visibleFrame
+        } else {
+            visible = Self.fallbackScreen()?.visibleFrame
+        }
+        return visible.map { PanelGeometry.frame(size: size, anchor: anchor, visible: $0) }
+    }
+
+    /// 内容尺寸变了以后重新摆放：按锚点时锚定的那条边不动；按拖出来的位置时中心不动。可见时平滑过渡。
     private func contentSizeChanged(_ size: CGSize) {
         let size = CGSize(width: max(ceil(size.width), 1), height: max(ceil(size.height), 1))
         guard size != contentSize else { return }
         contentSize = size
-        reposition()
+        reposition(animated: panel.isVisible)
     }
 
     private func currentContentSize() -> CGSize { contentSize }
 
-    private func setFrame(_ rect: CGRect) {
+    private func setFrame(_ rect: CGRect, animated: Bool = false) {
+        guard rect != panel.frame else { return }
         isPositioning = true
-        panel.setFrame(rect, display: true)
-        isPositioning = false
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.2
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                panel.animator().setFrame(rect, display: true)
+            } completionHandler: { [weak self] in
+                MainActor.assumeIsolated { self?.isPositioning = false }
+            }
+        } else {
+            panel.setFrame(rect, display: true)
+            isPositioning = false
+        }
     }
 
     private func userMoved() {

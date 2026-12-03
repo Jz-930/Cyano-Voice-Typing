@@ -55,6 +55,47 @@ struct PanelGeometryTests {
     }
 }
 
+@Suite("浮窗锚点")
+struct PanelAnchorTests {
+    let visible = CGRect(x: 0, y: 80, width: 1512, height: 868) // 程序坞高 80、菜单栏 45
+    let size = CGSize(width: 200, height: 60)
+
+    @Test func 默认在程序坞上方居中() {
+        let f = PanelGeometry.frame(size: size, anchor: .default, visible: visible)
+        #expect(f == CGRect(x: 656, y: 128, width: 200, height: 60))
+    }
+
+    @Test func 菜单栏下方正中() {
+        let f = PanelGeometry.frame(size: size, anchor: .belowMenuBar(gap: 8), visible: visible)
+        #expect(abs(f.maxY - 940) < 0.5)
+        #expect(f.midX == 756)
+    }
+
+    @Test func 贴着光标_优先下方() {
+        let caret = CGRect(x: 300, y: 500, width: 2, height: 18)
+        let f = PanelGeometry.frame(size: size, anchor: .near(rect: caret, gap: 6), visible: visible)
+        #expect(f.maxY == 494)
+        #expect(f.midX == 301)
+    }
+
+    @Test func 光标太靠下时放上方() {
+        let caret = CGRect(x: 300, y: 100, width: 2, height: 18)
+        let f = PanelGeometry.frame(size: size, anchor: .near(rect: caret, gap: 6), visible: visible)
+        #expect(f.minY == 124)
+    }
+
+    @Test func 光标贴屏幕左边时挪回屏幕内() {
+        let caret = CGRect(x: 2, y: 500, width: 2, height: 18)
+        let f = PanelGeometry.frame(size: size, anchor: .near(rect: caret), visible: visible)
+        #expect(f.minX == PanelGeometry.margin)
+    }
+
+    @Test func 锚点能存取() throws {
+        let a = PanelAnchor.near(rect: CGRect(x: 1, y: 2, width: 3, height: 4), gap: 5)
+        #expect(try JSONDecoder().decode(PanelAnchor.self, from: JSONEncoder().encode(a)) == a)
+    }
+}
+
 @Suite("缺权限时的降级")
 struct CapabilityPlanTests {
     let all = PermissionSnapshot(microphone: .granted, accessibility: .granted, inputMonitoring: .granted)

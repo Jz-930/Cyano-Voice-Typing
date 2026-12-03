@@ -203,6 +203,7 @@ final class AppModel {
 
     func hidePanel() { panel.hide() }
     func resetPanelPosition() { panel.resetPosition() }
+    func setPanelAnchor(_ anchor: PanelAnchor) { panel.setAnchor(anchor) }
 
     // MARK: - 调试
 

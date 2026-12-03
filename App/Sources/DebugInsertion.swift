@@ -91,6 +91,13 @@ enum DebugInsertion {
             register("panelShow") { [weak model] in model?.showPanel() }
             register("panelHide") { [weak model] in model?.hidePanel() }
             register("panelReset") { [weak model] in model?.resetPanelPosition() }
+            register("anchorDock") { [weak model] in model?.setPanelAnchor(.aboveDock()) }
+            register("anchorMenuBar") { [weak model] in model?.setPanelAnchor(.belowMenuBar()) }
+            register("anchorMouse") { [weak model] in
+                // 用鼠标位置模拟"文字光标"，验证 near 锚点
+                let p = NSEvent.mouseLocation
+                model?.setPanelAnchor(.near(rect: CGRect(x: p.x, y: p.y - 9, width: 2, height: 18)))
+            }
             register("hotkeyDefault") { [weak model] in model?.choose(.default) }
             register("hotkeyComboOnly") { [weak model] in model?.choose(HotkeyConfiguration(combo: .optionSpace)) }
             register("hotkeySystemReserved") { [weak model] in

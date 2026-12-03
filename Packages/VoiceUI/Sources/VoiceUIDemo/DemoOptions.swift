@@ -14,6 +14,7 @@ import VoiceUI
 ///             --reduce-motion --reduce-transparency
 ///             --page general|recognition|text|permissions|about|notices   设置窗口停在哪一页（notices：关于 › 第三方声明）
 ///             --hotkey-broken        设置窗口里显示一条"快捷键不可用"的原因
+///             --power-saving         菜单和设置里的省电模式一开始就打开
 ///             --released             设置窗口里把当前模型显示成"闲置后已释放"
 ///             --panel                浮窗用真的不抢焦点面板显示（浮在所有窗口之上）
 ///             --window-id-file <路径>  把主窗口编号写进文件（第二行是窗口在屏幕上的区域），供 screencapture 用
@@ -36,6 +37,8 @@ struct DemoOptions {
     var usePanel = false
     var modelReleased = false
     var hotkeyBroken = false
+    /// 菜单和设置里的省电模式一开始就是打开的。
+    var powerSaving = false
     var windowIDFile: String?
 
     static let current = DemoOptions(arguments: Array(CommandLine.arguments.dropFirst()))
@@ -61,6 +64,7 @@ struct DemoOptions {
             case "--panel": usePanel = true
             case "--released": modelReleased = true
             case "--hotkey-broken": hotkeyBroken = true
+            case "--power-saving": powerSaving = true
             case "--window-id-file": windowIDFile = it.next()
             default: break
             }

@@ -78,8 +78,8 @@ public actor QwenSpeechEngine: SpeechEngine {
             }
             try Task.checkCancellation()
             MLX.Memory.cacheLimit = cacheLimitBytes
-            let loaded = try await Qwen3ASRModel.fromPretrained(
-                modelId: model.id, cacheDir: directory, offlineMode: true
+            let loaded = try Qwen3ASRModel.fromLocalModel(
+                modelId: model.id, directory: directory
             ) { fraction, _ in progress(fraction) }
             // 依赖库加载后权重仍是惰性的（实测加载 0.45 秒、内存只涨 0.07 GiB），真正读盘落到第一次识别上。
             // 这里强制把权重算出来，让"就绪"名副其实。只实体化权重，不做推理预热（预热会抬高内存峰值，见 D106）。
@@ -117,7 +117,7 @@ public actor QwenSpeechEngine: SpeechEngine {
             let prefix = context?.snapshot() ?? .init()
             let threshold = request.purpose == .preview ? SpeechChunker.previewLimit : SpeechChunker.finalThreshold
             if request.samples.count - prefix.endSample > threshold {
-                text = try await transcribeChunks(request, prefix: prefix, context: context)
+                text = try transcribeChunks(request, prefix: prefix, context: context)
             } else {
                 let overlap = SpeechChunker.overlapSamples
                 let start = max(0, prefix.endSample - (prefix.overlapsNextChunk ? overlap : 0))
@@ -136,14 +136,13 @@ public actor QwenSpeechEngine: SpeechEngine {
     }
 
     private func transcribeChunks(_ request: TranscriptionRequest, prefix: PreviewTranscriptionContext.Prefix,
-                                  context: PreviewTranscriptionContext?) async throws -> String {
+                                  context: PreviewTranscriptionContext?) throws -> String {
         let samples = request.samples
-        let current = generation
         let preview = request.purpose == .preview
         let quiet = SpeechChunker.quietPauses(in: samples[prefix.endSample...])
         var vadPauses: [Range<Int>] = []
         let needsVAD = !preview || quiet.isEmpty
-        if needsVAD, let detector = try await loadVAD(generation: current) {
+        if needsVAD, let detector = try loadVAD() {
             try Task.checkCancellation()
             // 预览只分析尚未定稿的尾部；最终识别分析完整录音。
             do {
@@ -155,7 +154,6 @@ public actor QwenSpeechEngine: SpeechEngine {
                 vadPauses = []
             }
         }
-        guard generation == current else { throw CancellationError() }
         var stable = prefix
         let overlap = SpeechChunker.overlapSamples
         let limit = preview ? SpeechChunker.previewLimit : 10 * SpeechAudio.sampleRate
@@ -186,12 +184,12 @@ public actor QwenSpeechEngine: SpeechEngine {
         ).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func loadVAD(generation current: Int) async throws -> SileroVADModel? {
+    private func loadVAD() throws -> SileroVADModel? {
         if let vad { return vad }
         guard !vadUnavailable else { return nil }
         do {
-            let loaded = try await SileroVADModel.fromPretrained(cacheDir: vadDirectory, offlineMode: true)
-            guard generation == current, !Task.isCancelled else {
+            let loaded = try SileroVADModel.fromLocalModel(directory: vadDirectory)
+            guard !Task.isCancelled else {
                 loaded.unload()
                 throw CancellationError()
             }
@@ -200,7 +198,7 @@ public actor QwenSpeechEngine: SpeechEngine {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            guard generation == current, !Task.isCancelled else { throw CancellationError() }
+            try Task.checkCancellation()
             vadUnavailable = true
             return nil
         }

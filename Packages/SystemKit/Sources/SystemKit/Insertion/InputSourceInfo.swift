@@ -12,12 +12,12 @@ public enum InputSourceInfo {
         return Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
     }
 
-    /// 当前输入法是否是输入法（会组字的那种），而不是单纯的键盘布局。
+    /// 活动输入源可组字或类型未知时，避免对目标直接发送粘贴。
     public static func isInputMethodActive() -> Bool {
         guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
               let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceType)
-        else { return false }
+        else { return true }
         let type = Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue()
-        return CFEqual(type, kTISTypeKeyboardInputMode) || CFEqual(type, kTISTypeKeyboardInputMethodModeEnabled)
+        return !CFEqual(type, kTISTypeKeyboardLayout)
     }
 }

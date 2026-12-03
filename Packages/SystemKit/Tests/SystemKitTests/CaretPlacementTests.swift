@@ -73,6 +73,25 @@ struct CaretPlacementTests {
         #expect(abs(frame.midX - caret.midX) <= 1)
     }
 
+    @Test func 左上方副屏用同一主屏原点换算() {
+        let upperLeft = CGRect(x: -1280, y: 982, width: 1280, height: 1024)
+        let ax = CGRect(x: -500, y: -800, width: 0, height: 18)
+        let rect = CaretPlacement.globalRect(fromAccessibility: ax, primaryScreenHeight: 982)
+        #expect(rect == CGRect(x: -500, y: 1764, width: 0, height: 18))
+        #expect(CaretPlacement.anchor(preference: .followCaret, lookup: .found(rect), screens: screens + [upperLeft])
+            == .near(rect: rect))
+        #expect(CaretPlacement.anchor(preference: .followCaret, lookup: .found(rect), screens: screens)
+            == .aboveDock())
+    }
+
+    @Test func 可见区下边放不下时翻到光标上方() {
+        let visible = CGRect(x: 0, y: 75, width: 1400, height: 870)
+        let low = CGRect(x: 250, y: 105, width: 0, height: 18)
+        let frame = PanelGeometry.frame(size: CGSize(width: 240, height: 56), anchor: .near(rect: low), visible: visible)
+        #expect(frame.minY == low.maxY + 6)
+        #expect(visible.contains(frame))
+    }
+
     @Test func 位置设置能存取() throws {
         let data = try JSONEncoder().encode(PanelPositionPreference.bottom)
         #expect(try JSONDecoder().decode(PanelPositionPreference.self, from: data) == .bottom)

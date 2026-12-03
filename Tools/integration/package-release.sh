@@ -26,6 +26,9 @@ verify_app() {
        -s "$resources/ThirdParty/Apache-2.0-Qwen3-ASR.txt" && -s "$resources/ThirdParty/MIT-Silero-VAD.txt" ]] ||
         fail "应用包缺少第三方许可材料"
     (cd "$resources/Models" && /usr/bin/shasum -a 256 -c "$root/Tools/integration/models.sha256")
+    "$root/Tools/app/check-release-privacy.py" "$app" \
+        --offline-check "$root/Tools/offline/audit-release.sh" ||
+        fail "Release 隐私或联网审计未通过"
 }
 
 mode="${1:-}"

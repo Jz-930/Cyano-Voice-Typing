@@ -1,5 +1,5 @@
 #!/bin/zsh
-# 用法：run.sh build <Git 提交> [historical]、run.sh sample <提交> <baseline|cadence|integrated|integrated-preview|dual|quiet|historical> [轮数] [起始轮]、run.sh clean <提交>
+# 用法：run.sh build <Git 提交> [historical]、run.sh sample <提交> <baseline|cadence|integrated|integrated-preview|dual|quiet|historical> [轮数] [起始轮] [full|light]、run.sh clean <提交>
 set -euo pipefail
 
 here=${0:A:h}
@@ -48,6 +48,8 @@ case "${1:?缺少操作}" in
     profile=${3:?缺少采样方案}
     runs=${4:-2}
     first_run=${5:-1}
+    tier_filter=${6:-both}
+    [[ "$tier_filter" == (both|full|light) ]] || { print -u2 '未知模型档位'; exit 2; }
     [[ "$runs" == <1-10> && "$first_run" == <1-10> ]] || { print -u2 '轮数和起始轮须在 1 到 10 之间'; exit 2; }
     last_run=$(( first_run + runs - 1 ))
     [[ -x "$app" && -d "$models" && -d "$samples" ]] || { print -u2 '缺少宿主、模型或指定的合成素材'; exit 2; }
@@ -102,6 +104,10 @@ case "${1:?缺少操作}" in
       fi
       if [[ "$profile" == dual ]]; then tiers=(full); fi
       if [[ "$profile" == quiet ]]; then tiers=(light); fi
+      if [[ "$tier_filter" != both ]]; then
+        (( ${tiers[(Ie)$tier_filter]} > 0 )) || { print -u2 '该采样方案不适用指定档位'; exit 2; }
+        tiers=("$tier_filter")
+      fi
       for mode in "${ordered_modes[@]}"; do
         for tier in "${tiers[@]}"; do
           [[ "$mode" != dual || "$tier" == full ]] || continue

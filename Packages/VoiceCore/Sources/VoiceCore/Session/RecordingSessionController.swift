@@ -267,10 +267,10 @@ public final class RecordingSessionController {
         phase = .delivering
         pendingText = text
         do {
-            try await delivery.deliver(text)
+            let method = try await delivery.deliver(text)
             guard generation == current else { return }
             lastDeliveredText = text
-            endSession(.delivered(text))
+            endSession(.delivered(text, method))
         } catch {
             guard generation == current else { return }
             fail(.init(kind: .delivery, message: error.localizedDescription, canRetry: true))

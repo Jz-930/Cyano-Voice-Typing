@@ -46,8 +46,7 @@ public final class UserDefaultsPanelPlacementStore: PanelPlacementStore {
 /// 尺寸跟随的做法：内容用 `onGeometryChange` 上报自己的理想尺寸，宿主在下一轮主循环再改窗口大小。
 /// 不让 NSHostingView 的约束直接驱动窗口尺寸——那样会在 AppKit 布局过程中改窗口框，
 /// 实测在 macOS 27.2 上触发 "_postWindowNeedsUpdateConstraints" 异常导致崩溃。
-// TODO(实现方): 跟随文字光标：用辅助功能取焦点元素的光标框（kAXBoundsForRangeParameterizedAttribute），
-//   换算到全局坐标后调用 setAnchor(.near(rect:))；取不到时退回默认锚点。
+// 跟随文字光标：`CaretLocator` 取光标框、`CaretPlacement` 选锚点，由 App 在每次开始录音时调用 setAnchor。
 // TODO(实现方): 多显示器（插拔、主屏切换、不同缩放）下的定位和记住位置只做了纯逻辑单测，未实机验证；
 //   全屏应用、台前调度、多桌面下的可见性未实测；显示/隐藏动画由界面线定。
 @MainActor

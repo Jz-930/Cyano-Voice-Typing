@@ -1,54 +1,74 @@
 import SwiftUI
 
-// 三个功能包的接入点。
+// 各功能包在 App 里的接入点。
 //
 // App 是唯一把各包组装起来的地方：SystemKit 和 VoiceUI 不依赖识别相关的包，
-// VoiceCore / VoiceEngines 不依赖界面。下面两个协议是 App 内部的适配层，不是包与包之间的接口，
-// 等各包交回后在 B-02 里用真实实现替换演示实现。包与包之间的接口要改，先经统筹。
+// VoiceCore / VoiceEngines 不依赖界面。
 //
-// | 接入点 | 现在 | B-02 换成 |
+// | 接入点 | 现在 | 以后 |
 // | --- | --- | --- |
-// | `DictationSession` | `DemoDictationSession`（不录音，定时走流程） | VoiceCore 的录音会话状态机 + VoiceEngines 的千问引擎与音频采集 |
-// | `PanelContentFactory` | `PlaceholderPanelFactory`（占位胶囊） | VoiceUI 的浮窗界面 |
-// | 文字后处理 | 无 | VoiceCore 的文本后处理（预览与最终结果同一套规则） |
+// | 录音会话 | VoiceCore 的 `RecordingSessionController`（AppModel 直接持有） | 不变 |
+// | 识别引擎 | VoiceEngines 的 `EngineFactory`，按设置选 1.7B / 0.6B / 模拟（`EngineSetup`） | 不变 |
+// | 音频来源 | `SwitchableAudioSource`：平时是麦克风（实现方待做），调试时换成合成语音 | 不变 |
+// | 文字送达 | `SystemKitTextDelivery`：SystemKit 的 `TextInserter` 包成 VoiceCore 的 `TextDelivering` | 不变 |
+// | 浮窗内容 | `PlaceholderPanelFactory`（占位胶囊） | **只换这一处**：VoiceUI 的浮窗视图 |
+//
+// 浮窗内容只读 `PanelModel`。它只含界面要的值，不暴露 VoiceCore 的类型，
+// 所以 VoiceUI 不必依赖识别相关的包；由 AppModel 把会话状态翻译过来。
 
-/// 一次听写会话对外报告的状态。迟到的回调由会话实现用"会话代次"隔离，这里收到的都是当前会话的。
-enum DictationState: Equatable {
-    case idle
-    /// 正在录音；`preview` 是预览文字（只显示，不输入到目标应用）。
-    case listening(preview: String)
-    /// 已结束录音、正在采集尾音和出最终结果。
-    case processing
-    /// 最终文字。App 收到后只提交一次。
-    case finished(text: String)
-    /// 识别失败或麦克风中断；录音已保留，可以直接重试。
-    case failed(message: String)
-    case cancelled
-}
-
-/// 听写会话。
-// TODO(实现方): B-02 用 VoiceCore 的会话状态机实现这个协议：
-//   按快捷键立即开始录音、模型未就绪先暂存再补送；结束时立刻进入 processing 并继续采集约 1 秒尾音；
-//   失败时保留录音可重试；Esc 取消后迟到的结果不得影响下一次。
-@MainActor
-protocol DictationSession: AnyObject {
-    var onStateChange: ((DictationState) -> Void)? { get set }
-    func start()
-    func finish()
-    func cancel()
-}
-
-/// 浮窗内容。
-// TODO(实现方): B-02 用 VoiceUI 的浮窗视图实现；SystemKit 的 FloatingPanelHost 只负责窗口机制。
+/// 浮窗内容。界面线做完 VoiceUI 后，写一个实现这个协议的工厂（放在 App 里，把 `PanelModel` 交给 VoiceUI 的视图），
+/// 在 `AppModel` 里把 `panelFactory` 换掉即可，别处不用动。
 @MainActor
 protocol PanelContentFactory {
     func makeContent(model: PanelModel) -> AnyView
 }
 
-/// 浮窗显示用的状态（由 App 根据 DictationState 更新）。
+/// 浮窗所处的阶段。
+enum PanelStage: Equatable {
+    /// 没有会话，浮窗隐藏。
+    case idle
+    /// 正在录音。
+    case recording
+    /// 已按结束：收尾音、识别、送达都算"正在处理"。
+    case processing
+    /// 刚送达，短暂显示后隐藏。
+    case delivered(PanelDelivery)
+    /// 刚取消，短暂显示后隐藏。
+    case cancelled
+    /// 失败。`canRetry` 为真时录音或文字还在，可以直接重试（菜单"重试"，以后浮窗上也要有按钮）。
+    case failed(message: String, canRetry: Bool)
+}
+
+/// 文字是怎么送到的。
+enum PanelDelivery: Equatable {
+    /// 已直接输入到目标应用。
+    case inserted
+    /// 已复制到剪贴板，需要用户按 ⌘V；`reason` 是给用户看的原因。
+    case copiedToClipboard(reason: String)
+}
+
+/// 识别模型的状态。
+enum PanelEngineStatus: Equatable {
+    case unloaded
+    case loading
+    case ready
+    case failed(String)
+}
+
+/// 浮窗显示用的状态，由 AppModel 根据会话控制器更新。
 @MainActor
 @Observable
 final class PanelModel {
-    private(set) var state: DictationState = .idle
-    func update(_ state: DictationState) { self.state = state }
+    var stage: PanelStage = .idle
+    /// 预览文字（已经过后处理）。只显示，不输入到目标应用。
+    var previewText = ""
+    var engineStatus: PanelEngineStatus = .unloaded
+    /// 当前模型给用户看的名字，如"千问 1.7B（8 位）"。
+    var modelName = ""
+    /// 最近一块音频的电平，0...1。
+    var audioLevel: Float = 0
+    /// 本次已录时长（秒）。
+    var recordedDuration: TimeInterval = 0
+
+    init() {}
 }

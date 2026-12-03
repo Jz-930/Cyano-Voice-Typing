@@ -87,7 +87,22 @@ enum DebugInsertion {
                     DebugInsertion.run(c, delay: .milliseconds(300), model: model)
                 }
             }
-            register("demoToggle") { [weak model] in model?.toggleSession() }
+            register("toggle") { [weak model] in model?.toggleSession() }
+            register("cancel") { [weak model] in model?.cancelSession() }
+            register("retry") { [weak model] in model?.retrySession() }
+            // 合成语音走一遍主流程，立即开始；送达退回剪贴板时核对后恢复用户原来的剪贴板。
+            register("synthDictation") { [weak model] in
+                guard let model else { return }
+                DebugDictation.run(delay: .zero, protectClipboard: true, model: model)
+            }
+            for item in EngineSetup.choices {
+                let name = switch item.choice {
+                case .primary: "engine.primary"
+                case .lightweight: "engine.lightweight"
+                default: "engine.simulated"
+                }
+                register(name) { [weak model] in model?.chooseEngine(item.choice) }
+            }
             register("panelShow") { [weak model] in model?.showPanel() }
             register("panelHide") { [weak model] in model?.hidePanel() }
             register("panelReset") { [weak model] in model?.resetPanelPosition() }
@@ -97,6 +112,9 @@ enum DebugInsertion {
                 // 用鼠标位置模拟"文字光标"，验证 near 锚点
                 let p = NSEvent.mouseLocation
                 model?.setPanelAnchor(.near(rect: CGRect(x: p.x, y: p.y - 9, width: 2, height: 18)))
+            }
+            for preference in PanelPositionPreference.allCases {
+                register("position." + preference.rawValue) { [weak model] in model?.choosePanelPosition(preference) }
             }
             register("hotkeyDefault") { [weak model] in model?.choose(.default) }
             register("hotkeyComboOnly") { [weak model] in model?.choose(HotkeyConfiguration(combo: .optionSpace)) }
@@ -110,7 +128,7 @@ enum DebugInsertion {
             register("status") { [weak model] in
                 guard let model else { return }
                 let p = model.permissions
-                DebugInsertion.log.notice("状态：会话=\(String(describing: model.dictation), privacy: .public) 快捷键=\(model.plan.effectiveHotkeys.summary, privacy: .public) 错误=\(model.hotkeyError ?? "无", privacy: .public) 麦克风=\(p.microphone.rawValue, privacy: .public) 辅助功能=\(p.accessibility.rawValue, privacy: .public) 输入监控=\(p.inputMonitoring.rawValue, privacy: .public) 浮窗可见=\(model.panel.isVisible) 浮窗位置=\(NSStringFromRect(model.panel.frame), privacy: .public) Esc接管=\(model.hotkeys.isEscapeCaptured)")
+                DebugInsertion.log.notice("状态：会话=\(String(describing: model.phase), privacy: .public) 引擎=\(model.controller.engine.model.id, privacy: .public) 浮窗阶段=\(String(describing: model.panelModel.stage), privacy: .public) 浮窗位置设置=\(model.panelPosition.rawValue, privacy: .public) 最近取光标=\(model.lastCaretLookup ?? "无", privacy: .public) 快捷键=\(model.plan.effectiveHotkeys.summary, privacy: .public) 错误=\(model.hotkeyError ?? "无", privacy: .public) 麦克风=\(p.microphone.rawValue, privacy: .public) 辅助功能=\(p.accessibility.rawValue, privacy: .public) 输入监控=\(p.inputMonitoring.rawValue, privacy: .public) 浮窗可见=\(model.panel.isVisible) 浮窗位置=\(NSStringFromRect(model.panel.frame), privacy: .public) Esc接管=\(model.hotkeys.isEscapeCaptured)")
             }
         }
 

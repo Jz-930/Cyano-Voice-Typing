@@ -3,7 +3,16 @@ import Foundation
 /// 把最终文字送到目标应用。由 App 用系统线的文字输入能力实现（SystemKit 不依赖本包，App 里写适配）。
 public protocol TextDelivering: Sendable {
     /// 每次会话最多调用一次。抛错表示没送到，控制器会保留文字，允许重试。
-    func deliver(_ text: String) async throws
+    /// 返回实际的送达方式：界面据此决定是否提示"已复制，请手动粘贴"。
+    func deliver(_ text: String) async throws -> DeliveryMethod
+}
+
+/// 文字实际是怎么送到的。
+public enum DeliveryMethod: Equatable, Sendable {
+    /// 已直接输入到目标应用（粘贴或辅助功能写入）。
+    case inserted
+    /// 没能直接输入，文字已复制到剪贴板，需要用户手动粘贴（缺权限、安全输入框等）。
+    case copiedToClipboard
 }
 
 /// 会话所处的阶段。界面按它显示浮窗。
@@ -58,8 +67,8 @@ public struct SessionFailure: Equatable, Sendable {
 
 /// 一次会话结束时发出的事件，给 App 做提示音、日志等。
 public enum SessionEvent: Equatable, Sendable {
-    /// 文字已送达。
-    case delivered(String)
+    /// 文字已送达，附送达方式。
+    case delivered(String, DeliveryMethod)
     /// 识别结果为空，没有输入任何东西。
     case emptyResult
     /// 用户取消。

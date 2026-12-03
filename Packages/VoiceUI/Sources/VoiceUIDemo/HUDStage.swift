@@ -9,6 +9,10 @@ struct HUDStage: View {
 
     @State private var timeline: HUDDemoTimeline? = .dictation
     @State private var loop = true
+    /// 舞台在屏幕上的矩形（AppKit 全局坐标）。
+    @State private var stageScreenRect = CGRect.zero
+    @State private var screenVisibleFrame = CGRect.zero
+    @Bindable private var demo = DemoModel.shared
 
     /// 假光标在舞台里的位置（光标框的左下角，坐标原点在舞台左上）。
     private var caret: CGPoint {
@@ -22,7 +26,31 @@ struct HUDStage: View {
         }
         .onChange(of: placement) { _, new in
             player.model.update { $0.placement = new }
+            syncPanel()
         }
+        .onChange(of: demo.usePanel) { _, _ in syncPanel() }
+        .onChange(of: stageScreenRect) { _, _ in syncPanel() }
+        .onChange(of: demo.appearance) { _, _ in syncPanel(rebuild: true) }
+        .onChange(of: demo.reduceMotion) { _, _ in syncPanel(rebuild: true) }
+        .onChange(of: demo.reduceTransparency) { _, _ in syncPanel(rebuild: true) }
+        .onChange(of: HUDPresentation(player.model.state).acceptsMouse) { _, _ in DesktopPanel.shared.syncMouse(player.model) }
+        .onDisappear { DesktopPanel.shared.hide() }
+    }
+
+    /// 真浮窗该放在哪里：把舞台上的假光标换算成屏幕坐标，再用包里的 `HUDLayout.windowFrame` 算。
+    /// 固定位置的两种摆法用的是真屏幕的程序坞上方 / 菜单栏下方。
+    private var panelFrame: CGRect {
+        let caretRect = CGRect(x: stageScreenRect.minX + caret.x, y: stageScreenRect.maxY - caret.y, width: 1.5, height: 18)
+        return HUDLayout.windowFrame(placement: placement, caretRect: caretRect, visibleFrame: screenVisibleFrame)
+    }
+
+    private func syncPanel(rebuild: Bool = false) {
+        guard demo.usePanel, stageScreenRect != .zero else {
+            DesktopPanel.shared.hide()
+            return
+        }
+        if rebuild { DesktopPanel.shared.hide() }
+        DesktopPanel.shared.show(model: player.model, frame: panelFrame, demo: demo)
     }
 
     // MARK: 舞台
@@ -32,10 +60,19 @@ struct HUDStage: View {
             Wallpaper(busy: busyWall)
             paper
             dock
-            HUDView(model: player.model)
-                .offset(hudOffset)
+            if !demo.usePanel {
+                HUDView(model: player.model)
+                    .offset(hudOffset)
+            }
         }
         .frame(width: DemoMetrics.stageSize.width, height: DemoMetrics.stageSize.height)
+        .background(ScreenRectReader { rect, window in
+            stageScreenRect = rect
+            screenVisibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
+            // 用真浮窗时把演示窗口抬到普通窗口之上，保证浮窗底下是这块舞台。
+            window.level = demo.usePanel ? .floating : .normal
+            DemoModel.shared.windowFrame = window.frame
+        })
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
@@ -123,9 +160,11 @@ struct HUDStage: View {
                 Button("收起") { player.show(HUDState(placement: placement)) }
                     .controlSize(.small)
             }
-            Text(player.note.isEmpty ? " " : player.note)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+            HStack(spacing: 14) {
+                Toggle("用真的浮窗显示（不抢焦点的透明面板，浮在所有窗口之上）", isOn: $demo.usePanel)
+                Text(player.note.isEmpty ? " " : player.note).foregroundStyle(.secondary)
+            }
+            .font(.system(size: 12))
         }
     }
 

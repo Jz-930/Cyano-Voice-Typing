@@ -17,6 +17,7 @@ public struct MenuBarMenu: View {
 
         Divider()
 
+        // 快捷键写法放在第二行小字里：连按、长按不是系统认识的"键盘快捷键"，没法放进菜单项右侧那一栏。
         Button(action: actions.toggleDictation) {
             Text(state.isDictating ? Strings.Menu.stop : Strings.Menu.start)
             if let hotkey = state.hotkeyLabel { Text(hotkey) }

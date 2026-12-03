@@ -15,6 +15,10 @@ final class DemoModel {
     var reduceTransparency: Bool
     /// 菜单栏里那个真图标现在的样子。
     var menuActivity = 0
+    /// 浮窗页：用真的面板显示，而不是画在舞台里。
+    var usePanel: Bool
+    /// 演示窗口的框（屏幕坐标），截图脚本按它截区域。
+    @ObservationIgnored var windowFrame = CGRect.zero
 
     private init() {
         let o = DemoOptions.current
@@ -24,6 +28,7 @@ final class DemoModel {
         busyWall = o.busyWall
         reduceMotion = o.reduceMotion
         reduceTransparency = o.reduceTransparency
+        usePanel = o.usePanel
     }
 
     var colorScheme: ColorScheme? {

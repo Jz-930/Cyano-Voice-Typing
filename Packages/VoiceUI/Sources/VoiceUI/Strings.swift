@@ -212,3 +212,11 @@ enum Strings {
         static var done: String { String(localized: "开始使用", bundle: .module) }
     }
 }
+
+/// 给 App 用的几句文案（窗口标题等）。其余文案都在界面内部，不对外。
+public enum VoiceUIText {
+    /// 设置窗口的标题。
+    public static var settingsWindowTitle: String { Strings.Settings.windowTitle }
+    /// 应用名。
+    public static var appName: String { Strings.Settings.appName }
+}

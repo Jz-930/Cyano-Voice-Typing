@@ -11,6 +11,11 @@ struct VoiceUIDemoApp: App {
     @NSApplicationDelegateAdaptor(DemoDelegate.self) private var delegate
     @State private var demo = DemoModel.shared
 
+    init() {
+        // AppKit 默认把落单的启动参数当成"要打开的文件"，那样就不开默认窗口了；演示程序的参数不是文件。
+        UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
+    }
+
     var body: some Scene {
         WindowGroup("VoiceUI 演示") {
             DemoRoot()
@@ -48,6 +53,7 @@ struct VoiceUIDemoApp: App {
 
 final class DemoDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_: Notification) {
+        if CommandLine.arguments.contains("--print-timeline") { printTimelineAndExit() }
         // 作为裸可执行文件运行（没有应用包），要自己声明成普通应用才有窗口和菜单。
         NSApp.setActivationPolicy(.regular)
     }
@@ -125,7 +131,10 @@ struct DemoRoot: View {
         // 取面积最大的可见窗口（分栏视图等会另外带出小的辅助窗口）。
         let windows = NSApp.windows.filter(\.isVisible).sorted { $0.frame.width * $0.frame.height > $1.frame.width * $1.frame.height }
         if let path = options.windowIDFile, let window = windows.first {
-            try? String(window.windowNumber).write(toFile: path, atomically: true, encoding: .utf8)
+            // 第二行：窗口区域，写成 screencapture -R 要的"左上角为原点"的 x,y,w,h。
+            let top = (NSScreen.screens.first?.frame.maxY ?? 0) - window.frame.maxY
+            let region = "\(Int(window.frame.minX)),\(Int(top)),\(Int(window.frame.width)),\(Int(window.frame.height))"
+            try? "\(window.windowNumber)\n\(region)".write(toFile: path, atomically: true, encoding: .utf8)
         }
         guard options.tab == "hud" else { return }
         if let index = options.stateIndex {
@@ -136,4 +145,22 @@ struct DemoRoot: View {
             player.play(steps, loop: false)
         }
     }
+}
+
+/// `--print-timeline`：打印所选时间线每一步的累计时刻（按 1× 速度），方便脚本对准某一段截图。
+@MainActor
+private func printTimelineAndExit() -> Never {
+    let o = DemoOptions.current
+    let steps = o.timeline.flatMap(HUDDemoTimeline.init(rawValue:))?.steps() ?? HUDDemoTimeline.everything()
+    var t = 0.0
+    var last = ""
+    for step in steps {
+        t += step.delay
+        if !step.note.isEmpty, step.note != last {
+            print(String(format: "%6.2f  %@", t, step.note))
+            last = step.note
+        }
+    }
+    print(String(format: "%6.2f  （结束）", t))
+    exit(0)
 }

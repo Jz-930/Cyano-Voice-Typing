@@ -125,6 +125,8 @@ struct TitledNote: View {
 }
 
 /// 组合键录制：点"录制"后按下新的组合键；Esc 取消。只在本窗口内接收按键，不是全局监听。
+// TODO(实现方): 录到的组合键没有做冲突检查（和系统快捷键、和已启用的其他触发方式）；
+//   系统线的 `ComboTrigger.validate()` 能给出是否可注册，App 可在 `values` 变化时校验并提示。
 struct ComboRecorder: View {
     @Binding var combo: ComboHotkey
     @State private var isRecording = false

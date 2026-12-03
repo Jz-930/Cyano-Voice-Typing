@@ -35,6 +35,7 @@ struct GlassSurface<S: InsettableShape>: ViewModifier {
     /// 同一个玻璃容器里互相变形用的标识；不需要变形时为 nil。
     var morph: (id: String, namespace: Namespace.ID)?
     @ReducedTransparency private var reduceTransparency
+    @ReducedMotion private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
@@ -59,7 +60,12 @@ extension GlassSurface {
     ///   所以卡片的长出和缩回都只用外层 `withAnimation` 的那一条动画。
     @ViewBuilder
     private func glass(_ content: Content) -> some View {
-        if let morph {
+        if reduceMotion {
+            // 减弱动态效果：关掉玻璃自带的变形过渡，只跟着视图的淡入淡出走。
+            content
+                .glassEffect(.regular, in: shape)
+                .glassEffectTransition(.identity)
+        } else if let morph {
             // 同一个容器里带标识的玻璃：出现和消失时从相邻的玻璃里"流"出来、再"流"回去。
             content
                 .glassEffect(.regular, in: shape)

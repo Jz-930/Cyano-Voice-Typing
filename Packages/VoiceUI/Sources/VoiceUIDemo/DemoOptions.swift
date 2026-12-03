@@ -13,7 +13,8 @@ import VoiceUI
 ///             --wall plain|busy
 ///             --reduce-motion --reduce-transparency
 ///             --page general|recognition|text|permissions|about   设置窗口停在哪一页
-///             --window-id-file <路径>  把主窗口编号写进文件，供 screencapture -l 用
+///             --panel                浮窗用真的不抢焦点面板显示（浮在所有窗口之上）
+///             --window-id-file <路径>  把主窗口编号写进文件（第二行是窗口在屏幕上的区域），供 screencapture 用
 /// ```
 struct DemoOptions {
     var tab = "hud"
@@ -26,6 +27,7 @@ struct DemoOptions {
     var reduceMotion = false
     var reduceTransparency = false
     var page: String?
+    var usePanel = false
     var windowIDFile: String?
 
     static let current = DemoOptions(arguments: Array(CommandLine.arguments.dropFirst()))
@@ -44,6 +46,7 @@ struct DemoOptions {
             case "--reduce-motion": reduceMotion = true
             case "--reduce-transparency": reduceTransparency = true
             case "--page": page = it.next()
+            case "--panel": usePanel = true
             case "--window-id-file": windowIDFile = it.next()
             default: break
             }

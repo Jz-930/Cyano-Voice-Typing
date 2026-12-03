@@ -1,0 +1,55 @@
+{
+  "full": {
+    "cx": 138,
+    "cy": 114,
+    "head_w": 92,
+    "head_h": 124,
+    "gap": 14,
+    "half": 13,
+    "open": 42,
+    "line_h": 14,
+    "line_x": -28,
+    "line_pitch": 26,
+    "lines": [
+      50,
+      28,
+      40
+    ],
+    "stem_w": 26,
+    "stem_bottom": 242
+  },
+  "small": {
+    "cx": 144,
+    "cy": 112,
+    "head_w": 64,
+    "head_h": 96,
+    "gap": 24,
+    "half": 16,
+    "open": 45,
+    "lines": [],
+    "stem_w": 32,
+    "stem_bottom": 256
+  },
+  "menubar": {
+    "cx": 138,
+    "cy": 110,
+    "head_w": 68,
+    "head_h": 100,
+    "gap": 22,
+    "half": 11,
+    "open": 45,
+    "lines": [],
+    "stem_w": 22,
+    "stem_bottom": 250
+  },
+  "horizontal": {
+    "cap_height": 80.0,
+    "gap": 62.0,
+    "width": 1294
+  },
+  "stacked": {
+    "cap_height": 50.0,
+    "width": 661,
+    "height": 383
+  }
+}

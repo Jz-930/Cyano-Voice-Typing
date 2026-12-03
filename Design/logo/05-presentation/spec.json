@@ -1,0 +1,36 @@
+{
+  "brand": "Cyano Voice Typing",
+  "tagline": "按下快捷键说话，文字落在光标处；识别全在本机完成",
+  "brief": "为 Apple Silicon Mac 定制的原生语音输入法。菜单栏常驻，浮窗不抢焦点，录音不离开这台电脑。标志要和 Cyano Text 同属一家：灰色承载结构，一处墨绿点题。",
+  "adjectives": ["本地", "克制", "迅捷", "可靠"],
+  "criteria": "一眼读出“Cyano 的 C”和“语音”；16 px 菜单栏可辨；单色与反白都成立；与 Cyano Text 并排像一家。",
+  "mockups": ["app-icon", "website", "readme", "favicon-tab", "social", "sticker"],
+  "nav": ["功能", "隐私", "下载"],
+  "brand_color": "#2D5350",
+  "tile_color": "#1E2324",
+  "greyscale": false,
+  "final": true,
+  "designer": "Cyano",
+  "concepts": [
+    {
+      "name": "C 形托架",
+      "symbol": "../01-logo/cyano-voice-typing-symbol-color.svg",
+      "lockup": "../01-logo/cyano-voice-typing-horizontal-color.svg",
+      "stacked": "../01-logo/cyano-voice-typing-stacked-color.svg",
+      "symbol_on_tile": "../01-logo/cyano-voice-typing-symbol-color-on-dark.svg",
+      "stacked_on_tile": "../01-logo/cyano-voice-typing-stacked-color-on-dark.svg",
+      "symbol_on_dark": "../01-logo/cyano-voice-typing-symbol-color-on-dark.svg",
+      "lockup_on_dark": "../01-logo/cyano-voice-typing-horizontal-color-on-dark.svg",
+      "stacked_on_dark": "../01-logo/cyano-voice-typing-stacked-color-on-dark.svg",
+      "idea": "托住麦克风的支架本身就是 Cyano 的 C；网罩是一段左对齐的文字。",
+      "rationale": [
+        "字母 C 与麦克风两层意思同时成立，品牌和用途一眼都在",
+        "沿用 Cyano Text 的一灰一绿：灰色麦克风，墨绿 C",
+        "16–24 px 有专门的小尺寸版，菜单栏模板图标清楚可辨",
+        "支架、网罩线可以延伸成浮窗里的状态动效与图标"
+      ]
+    }
+  ],
+  "recommendation": "定稿：C 形托架。",
+  "next_steps": ["系统线把 AppIcon 与菜单栏图标接入工程", "界面线在浮窗动效里沿用托架与网罩线", "正式发布前做商标检索"]
+}

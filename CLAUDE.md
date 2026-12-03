@@ -75,8 +75,8 @@ Mac17,13（M5 Pro，48 GB），macOS 27.2，Xcode 27.2，Swift 6.4。已有 `xco
 - **语言与界面**：Swift，SwiftUI 加 AppKit。最低 macOS 26，仅 arm64。
 - **工程**：`project.yml` 由 xcodegen 生成工程；功能代码放在 `Packages/` 下的本地 Swift 包。构建和测试一律用 `xcodebuild`，`swift build` 不生成 MLX 的 Metal 着色器库。
 - **应用形态**：菜单栏常驻应用，不显示 Dock 图标；不启用 App Sandbox（要向其他应用输入文字）；启用 Hardened Runtime。
-- **识别引擎**：`soniqo/speech-swift` 固定提交 `acc12681e84cbeab885130fab740a8e3db95a5f1` 加 `mlx-swift` 0.31.6。主力模型 `aufklarer/Qwen3-ASR-1.7B-MLX-8bit`；轻量模型暂定 `aufklarer/Qwen3-ASR-0.6B-MLX-8bit`，待实测确认。
-- **预览**：录音时定时用同一个模型重识别已录部分，结束后用完整录音出最终结果。待实测确认。
+- **识别引擎**：`soniqo/speech-swift` 固定提交 `acc12681e84cbeab885130fab740a8e3db95a5f1` 加 `mlx-swift` 0.31.6。speech-swift 只取本地推理要用的源码，放在 `Packages/SpeechSwiftOffline/`，不含上游的下载器和联网依赖。完整模型 `aufklarer/Qwen3-ASR-1.7B-MLX-8bit`，轻型模型 `aufklarer/Qwen3-ASR-0.6B-MLX-8bit`，另带 `aufklarer/Silero-VAD-v6.2.1-MLX` 用来按停顿切块。
+- **预览**：录音时每隔约半秒用同一个模型重识别已录部分，结束后用完整录音出最终结果。
 - **内存**：模型在第一次按快捷键时才加载，闲置后自动释放，时长可设，默认 30 秒；系统内存吃紧时提前释放。
 - **界面**：液态玻璃，黑白灰为主，墨绿（`#2D5350` / `#87B5AF`）只做小面积点睛，不用彩色状态圆点。浮窗跟随文字光标，拿不到光标位置时固定在屏幕底部；占地小，预览最多两行、字大、跟手。标志和配色以 `Design/logo/` 为准。
 - **文字输入**：默认写入剪贴板、模拟 ⌘V、再恢复剪贴板。

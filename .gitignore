@@ -22,7 +22,7 @@ xcuserdata/
 .build/
 .swiftpm/
 
-# 模型权重与运行时环境（由用户或应用自行下载，不进仓库）
+# 模型权重与运行时环境（不进仓库；打包时从本机的模型目录取）
 /models/
 *.onnx
 *.safetensors

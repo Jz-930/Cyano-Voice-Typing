@@ -39,11 +39,14 @@ Cyano Voice Typing 是一个只为 Apple Silicon Mac 开发的语音输入工具
 
 ## 状态
 
-开发中，尚未有可供日常使用的版本。
-
+已经可以在本机安装使用：两个识别模型随安装包一起提供，装好即用，不需要联网。目前的安装包用本机开发证书签名，没有公证，也还没有公开分发；要用需要从源码构建和打包。
 
 ## 开发验证
 
 运行 `Tools/system/build.sh Debug` 构建开发版，再用 `Tools/system/run.sh Debug --cyano-isolated-test` 启动独立的调试进程。工作区没有模型时，在启动命令前设置 `CYANO_MODELS_ROOT` 指向现有的模型目录。
 
 用启动命令显示的 PID 运行 `Tools/system/debug.sh <PID> selfCheckSettings` 检查设置迁移与清空，运行 `Tools/system/debug.sh <PID> selfCheckRecordingStart 5` 验证换模型时的录音开头，或运行 `Tools/system/debug.sh <PID> synthDictation 20` 用合成样本听写到专用测试窗口。该进程只接收指定 PID 的通知，使用独立设置和测试输入。结束时运行 `Tools/system/debug.sh <PID> quit`。窗口截图使用 `Tools/system/shot.sh <PID> <settings|onboarding|panel> <输出.png>`。
+
+## 打包
+
+模型权重不进仓库，打包时从本机的模型目录取（默认是仓库根的 `models/`，也可以用环境变量 `CYANO_MODELS_SOURCE` 指定）。`Tools/integration/package-release.sh build` 构建并校验签名好的正式版应用，`Tools/integration/package-release.sh split <应用路径>` 把它压缩并拆成每个小于 2 GB 的分卷，同时生成校验值和合并说明。两步的产物默认都在 `dist/` 下，不入库。

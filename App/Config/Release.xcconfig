@@ -1,0 +1,5 @@
+// 正式构建。Bundle ID 待发布前由统筹确定，先与开发版相同，避免产生第二份授权。
+#include "Signing.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = com.cyano.voicetyping.dev
+INFOPLIST_KEY_CFBundleDisplayName = Cyano Voice Typing

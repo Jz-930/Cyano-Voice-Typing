@@ -1,0 +1,19 @@
+// 签名设置。
+//
+// 开发期用固定的"Apple Development"证书签名，不用临时签名（ad-hoc）。
+// 原因：系统按代码签名要求记住"辅助功能""输入监控"等授权；临时签名每次构建都变，授权会随之失效。
+// 用开发证书时签名要求只看团队号和 Bundle ID，重新构建后授权仍然有效。
+//
+// 团队号写在同目录的 Signing.local.xcconfig（不入库），内容如：
+//     DEVELOPMENT_TEAM = ABCDE12345
+// 本机没有开发证书时，把 Signing.local.xcconfig 写成：
+//     CODE_SIGN_IDENTITY = -
+// 即改用临时签名（每次构建后需要重新授权）。
+
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = Apple Development
+DEVELOPMENT_TEAM =
+PROVISIONING_PROFILE_SPECIFIER =
+OTHER_CODE_SIGN_FLAGS = --timestamp=none
+
+#include? "Signing.local.xcconfig"

@@ -1,43 +1,22 @@
-import Observation
 import SwiftUI
 
-/// 浮窗占位内容的状态。最终视觉由界面线（VoiceUI）提供，这里只用来验证浮窗机制。
-@MainActor
-@Observable
-final class PanelState {
-    enum Kind { case listening, processing, cancelled }
-    private(set) var kind: Kind = .listening
-
-    func update(_ kind: Kind) { self.kind = kind }
-
-    var title: String {
-        switch kind {
-        case .listening: "正在听…（演示，不录音）"
-        case .processing: "正在处理…"
-        case .cancelled: "已取消"
-        }
-    }
-
-    var symbol: String {
-        switch kind {
-        case .listening: "waveform"
-        case .processing: "ellipsis"
-        case .cancelled: "xmark"
-        }
+/// 占位浮窗：一个胶囊，图标加一行字。最终视觉由界面线（VoiceUI）提供，这里只用来验证浮窗机制。
+struct PlaceholderPanelFactory: PanelContentFactory {
+    func makeContent(model: PanelModel) -> AnyView {
+        AnyView(PanelPlaceholderView(model: model))
     }
 }
 
-/// 占位浮窗：一个胶囊，图标加一行字。
 struct PanelPlaceholderView: View {
-    let state: PanelState
+    let model: PanelModel
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: state.symbol)
-                .symbolEffect(.variableColor.iterative, isActive: state.kind == .listening)
+            Image(systemName: symbol)
+                .symbolEffect(.variableColor.iterative, isActive: isListening)
                 .font(.system(size: 15, weight: .semibold))
                 .frame(width: 18)
-            Text(state.title)
+            Text(title)
                 .font(.system(size: 13, weight: .medium))
                 .lineLimit(1)
         }
@@ -47,6 +26,30 @@ struct PanelPlaceholderView: View {
         .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
         .padding(12) // 给阴影留地方
         .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
-        .fixedSize()
+    }
+
+    private var isListening: Bool {
+        if case .listening = model.state { return true }
+        return false
+    }
+
+    private var title: String {
+        switch model.state {
+        case let .listening(preview): preview.isEmpty ? "正在听…" : preview
+        case .processing: "正在处理…"
+        case .cancelled: "已取消"
+        case let .failed(message): message
+        case .finished, .idle: "完成"
+        }
+    }
+
+    private var symbol: String {
+        switch model.state {
+        case .listening: "waveform"
+        case .processing: "ellipsis"
+        case .cancelled: "xmark"
+        case .failed: "exclamationmark.triangle"
+        case .finished, .idle: "checkmark"
+        }
     }
 }

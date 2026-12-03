@@ -3,6 +3,12 @@ import Foundation
 
 /// 用 Carbon 的 `RegisterEventHotKey` 注册普通组合键。不需要任何权限，按键会被本应用独占（不再传给前台应用）。
 /// 全进程只装一个事件处理器，按注册号分发。事件在主线程送达。
+/// Carbon 快捷键的按下与松开。
+enum CarbonKeyEvent: Equatable, Sendable {
+    case pressed
+    case released
+}
+
 @MainActor
 final class CarbonHotkeyCenter {
     static let shared = CarbonHotkeyCenter()
@@ -25,14 +31,14 @@ final class CarbonHotkeyCenter {
     }
 
     private static let signature: OSType = 0x4359_5654 // 'CYVT'
-    private var handlers: [UInt32: (HotkeyEvent) -> Void] = [:]
+    private var handlers: [UInt32: (CarbonKeyEvent) -> Void] = [:]
     private var nextID: UInt32 = 1
     private var handlerRef: EventHandlerRef?
 
     private init() {}
 
     func register(keyCode: UInt16, modifiers: HotkeyModifiers,
-                  handler: @escaping (HotkeyEvent) -> Void) throws(HotkeyError) -> Registration {
+                  handler: @escaping (CarbonKeyEvent) -> Void) throws(HotkeyError) -> Registration {
         try installHandlerIfNeeded()
         let id = nextID
         nextID &+= 1

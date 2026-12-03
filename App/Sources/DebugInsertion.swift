@@ -87,24 +87,23 @@ enum DebugInsertion {
                     DebugInsertion.run(c, delay: .milliseconds(300), model: model)
                 }
             }
-            register("demoToggle") { [weak model] in model?.toggleDemo() }
+            register("demoToggle") { [weak model] in model?.toggleSession() }
             register("panelShow") { [weak model] in model?.showPanel() }
             register("panelHide") { [weak model] in model?.hidePanel() }
             register("panelReset") { [weak model] in model?.resetPanelPosition() }
             register("hotkeyDefault") { [weak model] in model?.choose(.default) }
+            register("hotkeyComboOnly") { [weak model] in model?.choose(HotkeyConfiguration(combo: .optionSpace)) }
             register("hotkeySystemReserved") { [weak model] in
-                model?.choose(.combo(keyCode: KeyCodes.space, modifiers: [.command])) // ⌘Space，应被拒绝
+                // ⌘Space 是系统快捷键，应被拒绝并保留原设置
+                model?.choose(HotkeyConfiguration(combo: ComboTrigger(keyCode: KeyCodes.space, modifiers: [.command])))
             }
-            register("hotkeyRightOption") { [weak model] in model?.choose(.soloModifier(.rightOption)) }
             for kind in PermissionKind.allCases {
                 register("request." + kind.rawValue) { [weak model] in model?.request(kind) }
             }
-            register("modeToggle") { [weak model] in model?.triggerMode = .toggle }
-            register("modeHold") { [weak model] in model?.triggerMode = .hold }
             register("status") { [weak model] in
                 guard let model else { return }
                 let p = model.permissions
-                DebugInsertion.log.notice("状态：阶段=\(String(describing: model.phase), privacy: .public) 快捷键=\(model.plan.effectiveHotkey.displayString, privacy: .public) 错误=\(model.hotkeyError ?? "无", privacy: .public) 麦克风=\(p.microphone.rawValue, privacy: .public) 辅助功能=\(p.accessibility.rawValue, privacy: .public) 输入监控=\(p.inputMonitoring.rawValue, privacy: .public) 浮窗可见=\(model.panel.isVisible) 浮窗位置=\(NSStringFromRect(model.panel.frame), privacy: .public) Esc接管=\(model.hotkeys.isEscapeCaptured)")
+                DebugInsertion.log.notice("状态：会话=\(String(describing: model.dictation), privacy: .public) 快捷键=\(model.plan.effectiveHotkeys.summary, privacy: .public) 错误=\(model.hotkeyError ?? "无", privacy: .public) 麦克风=\(p.microphone.rawValue, privacy: .public) 辅助功能=\(p.accessibility.rawValue, privacy: .public) 输入监控=\(p.inputMonitoring.rawValue, privacy: .public) 浮窗可见=\(model.panel.isVisible) 浮窗位置=\(NSStringFromRect(model.panel.frame), privacy: .public) Esc接管=\(model.hotkeys.isEscapeCaptured)")
             }
         }
 

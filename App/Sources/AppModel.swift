@@ -3,60 +3,41 @@ import Observation
 import os
 import SystemKit
 
-/// 应用外壳的状态与各模块的组装。
+/// 应用外壳：持有各模块，把快捷键、听写会话、浮窗、文字输入串起来。
 ///
-/// B-01 阶段还没有录音和识别，快捷键驱动的是一个"演示会话"：
-/// 按下开始 → 浮窗显示"正在听" → 再按结束 → "正在处理"约 1 秒 → 收起；期间 Esc 取消。
-/// 演示会话不会向任何应用输入文字。
+/// 现在的会话是 `DemoDictationSession`（不录音），用来验证整条链路；B-02 换成真实会话。
 @MainActor
 @Observable
 final class AppModel {
     static let shared = AppModel()
 
-    enum Phase: Equatable {
-        case idle
-        case listening
-        case processing
-        case cancelled
-    }
-
-    enum TriggerMode: String, CaseIterable, Identifiable {
-        case toggle
-        case hold
-        var id: String { rawValue }
-        var title: String { self == .toggle ? "按一下开始、再按一下结束" : "按住说话" }
-    }
-
-    /// 菜单里可选的快捷键预设。录制任意快捷键的界面以后由界面线做。
-    static let hotkeyPresets: [HotkeyBinding] = [
-        .default,
-        .combo(keyCode: KeyCodes.space, modifiers: [.control, .option]),
-        .combo(keyCode: 0x69, modifiers: []), // F13
-        .soloModifier(.rightOption),
-        .soloModifier(.rightCommand),
-        .soloModifier(.function),
+    /// 菜单里可选的快捷键预设。录制任意快捷键、调次数和时长的设置界面由界面线做。
+    static let hotkeyPresets: [(title: String, config: HotkeyConfiguration)] = [
+        ("连按两次右 ⌘（默认）", .default),
+        ("连按两次右 ⇧", HotkeyConfiguration(combo: .optionSpace, multiTap: MultiTapTrigger(key: .rightShift, count: 2))),
+        ("连按三次右 ⌥", HotkeyConfiguration(combo: .optionSpace, multiTap: MultiTapTrigger(key: .rightOption, count: 3))),
+        ("长按 fn 说话", HotkeyConfiguration(combo: .optionSpace, hold: HoldTrigger(key: .function))),
+        ("连按两次右 ⌘ + 长按右 ⌘", HotkeyConfiguration(combo: .optionSpace,
+                                                   multiTap: MultiTapTrigger(key: .rightCommand, count: 2),
+                                                   hold: HoldTrigger(key: .rightCommand))),
+        ("只用 ⌥Space（不需要输入监控）", HotkeyConfiguration(combo: .optionSpace)),
     ]
 
-    private(set) var phase: Phase = .idle
+    private(set) var dictation: DictationState = .idle
     private(set) var permissions: PermissionSnapshot
     private(set) var plan: CapabilityPlan
-    private(set) var preferredHotkey: HotkeyBinding
+    private(set) var hotkeyConfig: HotkeyConfiguration
     private(set) var hotkeyError: String?
-    private(set) var lastHotkeyEvent: String?
+    private(set) var lastHotkeyAction: String?
     private(set) var lastDebugResult: String?
-    var triggerMode: TriggerMode {
-        didSet { UserDefaults.standard.set(triggerMode.rawValue, forKey: Keys.triggerMode) }
-    }
 
     @ObservationIgnored let hotkeys = HotkeyService()
     @ObservationIgnored let panel = FloatingPanelHost()
-    @ObservationIgnored let panelState = PanelState()
     @ObservationIgnored let inserter = TextInserter()
+    @ObservationIgnored private let panelModel = PanelModel()
+    @ObservationIgnored private let session: DictationSession = DemoDictationSession()
+    @ObservationIgnored private let panelFactory: PanelContentFactory = PlaceholderPanelFactory()
     @ObservationIgnored private let permissionMonitor = PermissionMonitor()
-    /// 会话代次：迟到的回调（例如已取消会话的"处理完成"）对不上代次就丢弃。
-    @ObservationIgnored private var generation = 0
-    /// 本次按压是否刚开始了一次会话（单按修饰键被打断时用来撤销）。
-    @ObservationIgnored private var startedByCurrentPress = false
     #if DEBUG
         @ObservationIgnored private var debugTriggers: DebugTriggers?
     #endif
@@ -64,38 +45,43 @@ final class AppModel {
     let log = Logger(subsystem: "com.cyano.voicetyping", category: "app")
 
     private enum Keys {
-        static let hotkey = "hotkey.binding"
-        static let triggerMode = "hotkey.triggerMode"
+        static let hotkeys = "hotkey.configuration"
     }
 
     var menuBarSymbol: String {
-        switch phase {
-        case .idle, .cancelled: "waveform"
+        switch dictation {
         case .listening: "waveform.circle.fill"
         case .processing: "ellipsis.circle"
+        default: "waveform"
+        }
+    }
+
+    var isActive: Bool {
+        switch dictation {
+        case .listening, .processing: true
+        default: false
         }
     }
 
     private init() {
-        let defaults = UserDefaults.standard
-        let preferred = defaults.data(forKey: Keys.hotkey)
-            .flatMap { try? JSONDecoder().decode(HotkeyBinding.self, from: $0) } ?? .default
+        let saved = UserDefaults.standard.data(forKey: Keys.hotkeys)
+            .flatMap { try? JSONDecoder().decode(HotkeyConfiguration.self, from: $0) } ?? .default
         let snapshot = Permissions.snapshot()
-        preferredHotkey = preferred
-        triggerMode = defaults.string(forKey: Keys.triggerMode).flatMap(TriggerMode.init(rawValue:)) ?? .toggle
+        hotkeyConfig = saved
         permissions = snapshot
-        plan = CapabilityPlan.evaluate(snapshot, preferredHotkey: preferred)
+        plan = CapabilityPlan.evaluate(snapshot, hotkeys: saved)
 
-        panel.setContent(PanelPlaceholderView(state: panelState))
-        hotkeys.onEvent = { [weak self] in self?.handleHotkey($0) }
-        hotkeys.onEscape = { [weak self] in self?.cancel(reason: "Esc") }
+        panel.setContent(panelFactory.makeContent(model: panelModel))
+        session.onStateChange = { [weak self] in self?.sessionChanged($0) }
+        hotkeys.onAction = { [weak self] in self?.handleHotkey($0) }
+        hotkeys.onEscape = { [weak self] in self?.session.cancel() }
         permissionMonitor.onChange = { [weak self] in self?.permissionsChanged($0) }
         permissionMonitor.start()
-        applyHotkeyPlan()
+        applyHotkeys(plan.effectiveHotkeys)
         #if DEBUG
             debugTriggers = DebugTriggers(model: self)
         #endif
-        log.notice("启动完成：快捷键=\(self.plan.effectiveHotkey.displayString, privacy: .public) 麦克风=\(self.permissions.microphone.rawValue, privacy: .public) 辅助功能=\(self.permissions.accessibility.rawValue, privacy: .public) 输入监控=\(self.permissions.inputMonitoring.rawValue, privacy: .public)")
+        log.notice("启动完成：快捷键=\(self.plan.effectiveHotkeys.summary, privacy: .public) 麦克风=\(self.permissions.microphone.rawValue, privacy: .public) 辅助功能=\(self.permissions.accessibility.rawValue, privacy: .public) 输入监控=\(self.permissions.inputMonitoring.rawValue, privacy: .public)")
     }
 
     // MARK: - 权限
@@ -111,123 +97,114 @@ final class AppModel {
 
     private func permissionsChanged(_ snapshot: PermissionSnapshot) {
         permissions = snapshot
-        let newPlan = CapabilityPlan.evaluate(snapshot, preferredHotkey: preferredHotkey)
-        let hotkeyChanged = newPlan.effectiveHotkey != plan.effectiveHotkey
+        let newPlan = CapabilityPlan.evaluate(snapshot, hotkeys: hotkeyConfig)
+        let changed = newPlan.effectiveHotkeys != plan.effectiveHotkeys
         plan = newPlan
-        if hotkeyChanged { applyHotkeyPlan() }
+        if changed { applyHotkeys(newPlan.effectiveHotkeys) }
     }
 
     // MARK: - 快捷键
 
-    func choose(_ binding: HotkeyBinding) {
-        let previous = preferredHotkey
-        preferredHotkey = binding
-        let candidate = CapabilityPlan.evaluate(permissions, preferredHotkey: binding)
+    /// 换一套快捷键。组合键注册失败时保留原设置并提示。
+    func choose(_ config: HotkeyConfiguration) {
+        let candidate = CapabilityPlan.evaluate(permissions, hotkeys: config)
         do {
-            try hotkeys.activate(candidate.effectiveHotkey)
+            try hotkeys.apply(candidate.effectiveHotkeys)
+            hotkeyConfig = config
             plan = candidate
-            hotkeyError = candidate.hotkeyFellBack
-                ? "“\(binding.displayString)”需要输入监控权限，暂时改用 \(candidate.effectiveHotkey.displayString)"
-                : nil
-            if let data = try? JSONEncoder().encode(binding) { UserDefaults.standard.set(data, forKey: Keys.hotkey) }
+            hotkeyError = degradedNotice(candidate)
+            if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: Keys.hotkeys) }
         } catch {
-            // 注册失败：保留原设置。
-            preferredHotkey = previous
-            hotkeyError = "“\(binding.displayString)”不可用：\(error.description)。仍使用 \(hotkeys.binding?.displayString ?? "无")"
+            hotkeyError = "“\(config.summary)”不可用：\(error.description)。仍使用 \(hotkeys.configuration?.summary ?? "无")"
             log.error("\(self.hotkeyError ?? "", privacy: .public)")
         }
     }
 
-    private func applyHotkeyPlan() {
+    private func applyHotkeys(_ config: HotkeyConfiguration) {
         do {
-            try hotkeys.activate(plan.effectiveHotkey)
-            hotkeyError = plan.hotkeyFellBack
-                ? "“\(preferredHotkey.displayString)”需要输入监控权限，暂时改用 \(plan.effectiveHotkey.displayString)"
-                : nil
+            let result = try hotkeys.apply(config)
+            hotkeyError = result.modifierMonitoringUnavailable ? "连按/长按未启用：缺“输入监控”权限" : degradedNotice(plan)
         } catch {
-            hotkeyError = "快捷键 \(plan.effectiveHotkey.displayString) 注册失败：\(error.description)"
+            hotkeyError = "快捷键 \(config.summary) 注册失败：\(error.description)"
             log.error("\(self.hotkeyError ?? "", privacy: .public)")
         }
     }
 
-    private func handleHotkey(_ event: HotkeyEvent) {
-        lastHotkeyEvent = "\(event) @ \(Date.now.formatted(date: .omitted, time: .standard))"
-        log.notice("快捷键事件：\(String(describing: event), privacy: .public)，模式=\(self.triggerMode.rawValue, privacy: .public)，阶段=\(String(describing: self.phase), privacy: .public)")
-        switch (triggerMode, event) {
-        case (.toggle, .pressed):
-            startedByCurrentPress = false
-            if phase == .listening { finish() } else if phase != .processing {
-                start()
-                startedByCurrentPress = true
-            }
-        case (.toggle, .interrupted):
-            if startedByCurrentPress, phase == .listening { cancel(reason: "组合键打断") }
-        case (.hold, .pressed):
-            if phase != .listening, phase != .processing { start() }
-        case (.hold, .released):
-            if phase == .listening { finish() }
-        case (.hold, .interrupted):
-            if phase == .listening { cancel(reason: "组合键打断") }
-        case (.toggle, .released):
-            break
+    private func degradedNotice(_ plan: CapabilityPlan) -> String? {
+        plan.hotkeysDegraded ? "连按/长按需要“输入监控”权限，暂时只能用 \(plan.effectiveHotkeys.combo?.displayString ?? "组合键")" : nil
+    }
+
+    private func handleHotkey(_ action: HotkeyAction) {
+        lastHotkeyAction = "\(action) @ \(Date.now.formatted(date: .omitted, time: .standard))"
+        log.notice("快捷键动作：\(String(describing: action), privacy: .public)，当前=\(String(describing: self.dictation), privacy: .public)")
+        switch action {
+        case .toggle:
+            toggleSession()
+        case .holdBegan:
+            if !isActive { session.start() }
+        case .holdEnded:
+            if case .listening = dictation { session.finish() }
+        case .holdCancelled:
+            session.cancel()
         }
     }
 
-    // MARK: - 演示会话
-
-    func toggleDemo() {
-        if phase == .listening { finish() } else if phase != .processing { start() }
+    func toggleSession() {
+        switch dictation {
+        case .listening: session.finish()
+        case .processing: break
+        default: session.start()
+        }
     }
 
-    private func start() {
-        generation += 1
-        phase = .listening
-        panelState.update(.listening)
-        panel.show()
-        hotkeys.setEscapeCapture(true)
-    }
+    // MARK: - 会话状态 → 浮窗、Esc、文字输入
 
-    private func finish() {
-        phase = .processing
-        panelState.update(.processing)
-        let gen = generation
-        Task {
-            // 演示"继续采集约 1 秒尾音并处理"。
-            try? await Task.sleep(for: .seconds(1))
-            guard gen == generation, phase == .processing else { return }
-            phase = .idle
+    private func sessionChanged(_ state: DictationState) {
+        dictation = state
+        panelModel.update(state)
+        switch state {
+        case .listening, .processing:
+            hotkeys.setEscapeCapture(true) // 录音和处理期间才接管 Esc
+            panel.show()
+        case let .finished(text):
+            hotkeys.setEscapeCapture(false)
+            panel.hide()
+            commit(text)
+        case .failed:
+            hotkeys.setEscapeCapture(false)
+            // TODO(实现方): 失败时浮窗保持显示并提供"重试"，录音由会话保留。
+        case .cancelled:
+            hotkeys.setEscapeCapture(false)
+        case .idle:
             hotkeys.setEscapeCapture(false)
             panel.hide()
         }
     }
 
-    func cancel(reason: String) {
-        guard phase == .listening || phase == .processing else { return }
-        log.notice("会话取消：\(reason, privacy: .public)")
-        generation += 1
-        phase = .cancelled
-        hotkeys.setEscapeCapture(false)
-        panelState.update(.cancelled)
-        let gen = generation
+    /// 最终文字只提交一次。
+    private func commit(_ text: String) {
+        guard !text.isEmpty else { return }
+        let method: TextInserter.Method = plan.insertionMode == .paste ? .paste : .clipboardOnly
         Task {
-            try? await Task.sleep(for: .milliseconds(600))
-            guard gen == generation else { return }
-            phase = .idle
-            panel.hide()
+            let outcome = await inserter.insert(text, method: method)
+            if case let .copiedToClipboard(reason) = outcome {
+                log.notice("文字已留在剪贴板：\(reason.rawValue, privacy: .public)")
+                // TODO(实现方): 在浮窗或通知里提示"已复制，请按 ⌘V 粘贴"及原因（安全输入框 / 缺辅助功能权限）。
+            }
         }
     }
 
     // MARK: - 浮窗
 
     func showPanel() {
-        panelState.update(.listening)
+        panelModel.update(.listening(preview: "浮窗占位"))
         panel.show()
     }
 
     func hidePanel() { panel.hide() }
     func resetPanelPosition() { panel.resetPosition() }
 
-    // MARK: - 调试：跨应用输入
+    // MARK: - 调试
 
     func setDebugResult(_ text: String) { lastDebugResult = text }
 }

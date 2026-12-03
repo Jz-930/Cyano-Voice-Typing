@@ -3,7 +3,7 @@ import SystemKit
 
 /// 菜单栏菜单。B-01 阶段以验证系统能力为主，正式的设置界面由界面线另做。
 struct MenuContent: View {
-    @Bindable var model: AppModel
+    let model: AppModel
 
     var body: some View {
         Text("Cyano Voice Typing（开发版）")
@@ -26,21 +26,16 @@ struct MenuContent: View {
             Button("重新检查") { model.refreshPermissions() }
         }
 
-        Menu("快捷键：\(model.plan.effectiveHotkey.displayString)") {
-            ForEach(AppModel.hotkeyPresets, id: \.self) { binding in
-                Toggle(binding.displayString + (binding.requiresInputMonitoring ? "（需输入监控）" : ""), isOn: Binding(
-                    get: { model.preferredHotkey == binding },
-                    set: { if $0 { model.choose(binding) } }
+        Menu("快捷键：\(model.plan.effectiveHotkeys.summary)") {
+            ForEach(AppModel.hotkeyPresets, id: \.title) { preset in
+                Toggle(preset.title, isOn: Binding(
+                    get: { model.hotkeyConfig == preset.config },
+                    set: { if $0 { model.choose(preset.config) } }
                 ))
             }
-            Divider()
-            Picker("触发方式", selection: $model.triggerMode) {
-                ForEach(AppModel.TriggerMode.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.inline)
-            if let event = model.lastHotkeyEvent {
+            if let action = model.lastHotkeyAction {
                 Divider()
-                Text("最近一次：\(event)")
+                Text("最近一次：\(action)")
             }
         }
         if let error = model.hotkeyError {
@@ -51,7 +46,7 @@ struct MenuContent: View {
         }
 
         Menu("浮窗") {
-            Button("演示一次会话（开始 / 结束）") { model.toggleDemo() }
+            Button("演示会话：开始 / 结束") { model.toggleSession() }
             Button("显示占位浮窗") { model.showPanel() }
             Button("隐藏浮窗") { model.hidePanel() }
             Button("恢复默认位置") { model.resetPanelPosition() }
@@ -73,10 +68,10 @@ struct MenuContent: View {
     }
 
     private var statusLine: String {
-        switch model.phase {
-        case .idle, .cancelled: "空闲 · 按 \(model.plan.effectiveHotkey.displayString) 开始"
+        switch model.dictation {
         case .listening: "正在听（演示）· Esc 取消"
         case .processing: "正在处理（演示）"
+        default: "空闲 · \(model.plan.effectiveHotkeys.summary)"
         }
     }
 }

@@ -1,78 +1,99 @@
 import Foundation
 import os
 
-/// 全局快捷键服务。
+/// 全局快捷键服务。三种触发方式（组合键、连按修饰键、长按修饰键）统一报告成 `HotkeyAction`。
 ///
-/// 用法：
 /// ```swift
 /// let hotkeys = HotkeyService()
-/// hotkeys.onEvent = { event in ... }      // .pressed / .released / .interrupted
-/// try hotkeys.activate(.default)          // 失败时抛错并保留原设置
-/// hotkeys.setEscapeCapture(true)          // 只在录音期间接管 Esc
+/// hotkeys.onAction = { action in ... }        // .toggle / .holdBegan / .holdEnded / .holdCancelled
+/// let result = try hotkeys.apply(.default)    // 组合键注册失败时抛错并保留原设置
+/// if !result.modifierMonitoringActive { ... } // 连按/长按缺"输入监控"权限，组合键照常可用
+/// hotkeys.setEscapeCapture(true)              // 只在录音期间接管 Esc
 /// ```
 @MainActor
 public final class HotkeyService {
-    /// 当前生效的快捷键；从未成功注册过时为 nil。
-    public private(set) var binding: HotkeyBinding?
-    public var onEvent: ((HotkeyEvent) -> Void)?
+    public struct ApplyResult: Equatable, Sendable {
+        /// 连按/长按是否在工作。配置里没开或缺权限时为 false。
+        public var modifierMonitoringActive: Bool
+        /// 配置里开了连按/长按，但因缺"输入监控"权限没能启用。
+        public var modifierMonitoringUnavailable: Bool
+    }
+
+    /// 当前生效的配置；从未成功应用过时为 nil。
+    public private(set) var configuration: HotkeyConfiguration?
+    public var onAction: ((HotkeyAction) -> Void)?
     /// 接管 Esc 期间按下 Esc 时调用。
     public var onEscape: (() -> Void)?
     public private(set) var isEscapeCaptured = false
 
-    private var active: ActiveBinding?
+    private var comboRegistration: CarbonHotkeyCenter.Registration?
+    private var modifierTap: ModifierEventTap?
     private var escapeRegistration: CarbonHotkeyCenter.Registration?
     private let symbolicHotkeys: () -> [SymbolicHotkey]
-
-    private enum ActiveBinding {
-        case carbon(CarbonHotkeyCenter.Registration)
-        case tap(SoloModifierTap)
-
-        @MainActor func tearDown() {
-            switch self {
-            case let .carbon(r): r.cancel()
-            case let .tap(t): t.stop()
-            }
-        }
-    }
 
     /// - Parameter symbolicHotkeys: 读取系统快捷键表的方法，测试时可替换。
     public init(symbolicHotkeys: @escaping () -> [SymbolicHotkey] = SymbolicHotkey.current) {
         self.symbolicHotkeys = symbolicHotkeys
     }
 
-    /// 启用一个快捷键。新的注册成功之后才撤掉旧的；失败时抛错，原设置继续有效。
-    public func activate(_ newBinding: HotkeyBinding) throws(HotkeyError) {
-        try newBinding.validate()
-        if newBinding == binding, active != nil { return }
-        let created: ActiveBinding
-        switch newBinding {
-        case let .combo(keyCode, modifiers):
-            if SymbolicHotkey.conflicts(keyCode: keyCode, modifiers: modifiers, in: symbolicHotkeys()) {
-                throw .reservedBySystem
+    /// 应用一套快捷键设置。新的组合键注册成功之后才撤掉旧的；组合键失败时抛错，原设置继续有效。
+    /// 连按/长按缺权限不算失败：组合键照常生效，结果里标出来，由调用方提示用户去授权。
+    @discardableResult
+    public func apply(_ config: HotkeyConfiguration) throws(HotkeyError) -> ApplyResult {
+        try config.validate()
+
+        var newCombo: CarbonHotkeyCenter.Registration?
+        if let combo = config.combo {
+            if combo == configuration?.combo, let existing = comboRegistration {
+                newCombo = existing
+            } else {
+                if SymbolicHotkey.conflicts(keyCode: combo.keyCode, modifiers: combo.modifiers, in: symbolicHotkeys()) {
+                    throw .reservedBySystem
+                }
+                newCombo = try CarbonHotkeyCenter.shared.register(keyCode: combo.keyCode, modifiers: combo.modifiers) { [weak self] event in
+                    if event == .pressed { self?.onAction?(.toggle) }
+                }
             }
-            let reg = try CarbonHotkeyCenter.shared.register(keyCode: keyCode, modifiers: modifiers) { [weak self] in
-                self?.deliver($0)
-            }
-            created = .carbon(reg)
-        case let .soloModifier(key):
-            let tap = SoloModifierTap(key: key) { [weak self] in self?.deliver($0) }
-            try tap.start()
-            created = .tap(tap)
         }
-        active?.tearDown()
-        active = created
-        binding = newBinding
-        Log.hotkey.notice("快捷键已启用：\(newBinding.displayString, privacy: .public)")
+
+        var newTap: ModifierEventTap?
+        var unavailable = false
+        if config.needsModifierMonitoring {
+            let tap = ModifierEventTap(multiTap: config.multiTap, hold: config.hold) { [weak self] in self?.onAction?($0) }
+            do {
+                try tap.start()
+                newTap = tap
+            } catch {
+                unavailable = true
+                if config.combo == nil {
+                    newCombo?.cancel()
+                    throw error // 没有组合键兜底，整套设置不可用
+                }
+            }
+        }
+
+        if comboRegistration !== newCombo { comboRegistration?.cancel() }
+        modifierTap?.stop()
+        comboRegistration = newCombo
+        modifierTap = newTap
+        configuration = config
+        Log.hotkey.notice("快捷键已应用：\(config.summary, privacy: .public)\(unavailable ? "（连按/长按缺输入监控权限，未启用）" : "", privacy: .public)")
+        return ApplyResult(modifierMonitoringActive: newTap != nil, modifierMonitoringUnavailable: unavailable)
     }
 
-    /// 撤掉当前快捷键（例如在设置界面录制新快捷键期间）。
-    public func deactivate() {
-        active?.tearDown()
-        active = nil
+    /// 撤掉全部快捷键（例如在设置界面录制新快捷键期间）。
+    public func suspend() {
+        comboRegistration?.cancel()
+        comboRegistration = nil
+        modifierTap?.stop()
+        modifierTap = nil
+        configuration = nil
     }
 
     /// 接管或归还 Esc。接管期间 Esc 不会传给前台应用。
     /// 用不带修饰键的 Carbon 注册实现，不需要任何权限。
+    // TODO(实现方): 实测 Esc 接管在各应用（含全屏应用、输入法候选窗打开时）的表现；
+    //   输入法候选窗打开时用户按 Esc 本意是关候选窗，是否要让出，需要定规则。
     @discardableResult
     public func setEscapeCapture(_ enabled: Bool) -> Bool {
         guard enabled != isEscapeCaptured else { return true }
@@ -92,9 +113,5 @@ public final class HotkeyService {
             isEscapeCaptured = false
         }
         return true
-    }
-
-    private func deliver(_ event: HotkeyEvent) {
-        onEvent?(event)
     }
 }

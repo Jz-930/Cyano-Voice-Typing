@@ -18,6 +18,13 @@ settings:
 packages:
   SystemKit:
     path: Packages/SystemKit
+  # TODO(实现方): B-02 接入其余三个本地包（各线交回后取消注释，并在下面 dependencies 里加上）：
+  # VoiceCore:
+  #   path: Packages/VoiceCore
+  # VoiceEngines:
+  #   path: Packages/VoiceEngines
+  # VoiceUI:
+  #   path: Packages/VoiceUI
 
 targets:
   CyanoVoiceTyping:

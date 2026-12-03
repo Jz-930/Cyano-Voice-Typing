@@ -60,39 +60,46 @@ struct CapabilityPlanTests {
     let all = PermissionSnapshot(microphone: .granted, accessibility: .granted, inputMonitoring: .granted)
 
     @Test func 全部授权() {
-        let p = CapabilityPlan.evaluate(all, preferredHotkey: .soloModifier(.rightOption))
-        #expect(p.canRecord && p.insertionMode == .paste && !p.hotkeyFellBack && p.missing.isEmpty)
-        #expect(p.effectiveHotkey == .soloModifier(.rightOption))
+        let p = CapabilityPlan.evaluate(all, hotkeys: .default)
+        #expect(p.canRecord && p.insertionMode == .paste && !p.hotkeysDegraded && p.missing.isEmpty)
+        #expect(p.effectiveHotkeys == .default)
     }
 
     @Test func 缺辅助功能只写剪贴板() {
         var s = all
         s.accessibility = .denied
-        let p = CapabilityPlan.evaluate(s, preferredHotkey: .default)
+        let p = CapabilityPlan.evaluate(s, hotkeys: .default)
         #expect(p.insertionMode == .clipboardOnly)
         #expect(p.missing == [.accessibility])
     }
 
-    @Test func 缺输入监控时单按修饰键退回组合键() {
+    @Test func 缺输入监控时去掉连按长按_保留组合键() {
         var s = all
         s.inputMonitoring = .notDetermined
-        let p = CapabilityPlan.evaluate(s, preferredHotkey: .soloModifier(.function))
-        #expect(p.hotkeyFellBack)
-        #expect(p.effectiveHotkey == .default)
+        let p = CapabilityPlan.evaluate(s, hotkeys: .default)
+        #expect(p.hotkeysDegraded)
+        #expect(p.effectiveHotkeys == HotkeyConfiguration(combo: .optionSpace))
         #expect(p.missing == [.inputMonitoring])
     }
 
-    @Test func 组合键不需要输入监控() {
+    @Test func 缺输入监控且没有组合键时临时启用默认组合键() {
         var s = all
         s.inputMonitoring = .denied
-        let p = CapabilityPlan.evaluate(s, preferredHotkey: .default)
-        #expect(!p.hotkeyFellBack && p.missing.isEmpty)
+        let p = CapabilityPlan.evaluate(s, hotkeys: HotkeyConfiguration(hold: HoldTrigger(key: .function)))
+        #expect(p.effectiveHotkeys == HotkeyConfiguration(combo: .optionSpace))
+    }
+
+    @Test func 只有组合键时不需要输入监控() {
+        var s = all
+        s.inputMonitoring = .denied
+        let p = CapabilityPlan.evaluate(s, hotkeys: HotkeyConfiguration(combo: .optionSpace))
+        #expect(!p.hotkeysDegraded && p.missing.isEmpty)
     }
 
     @Test func 缺麦克风不能录音() {
         var s = all
         s.microphone = .notDetermined
-        let p = CapabilityPlan.evaluate(s, preferredHotkey: .default)
+        let p = CapabilityPlan.evaluate(s, hotkeys: HotkeyConfiguration(combo: .optionSpace))
         #expect(!p.canRecord)
         #expect(p.missing == [.microphone])
     }

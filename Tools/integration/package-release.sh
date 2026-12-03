@@ -120,7 +120,8 @@ build_app "$work"
 version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$work/$app_name/Contents/Info.plist")"
 dmg_name="Cyano Voice Typing $version.dmg"
 part_base="CyanoVoiceTyping-$version.dmg"
-"$root/Tools/integration/make-dmg.sh" "$work/$app_name" "$work/$dmg_name"
+CYANO_DERIVED_DATA="${CYANO_DERIVED_DATA:-$root/build/DerivedData}" \
+    "$root/Tools/integration/make-dmg.sh" "$work/$app_name" "$work/$dmg_name"
 
 # 挂载做好的映像，从里面再校验一遍应用和排版文件。
 mkdir "$mountpoint"

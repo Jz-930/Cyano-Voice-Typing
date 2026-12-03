@@ -1,7 +1,7 @@
 #!/bin/zsh
 # 把签好名的应用做成能拖拽安装的磁盘映像，并用签应用的同一张证书给映像签名。
 # 用法：make-dmg.sh <已签名的 .app> <输出的 .dmg>
-# 只用系统自带工具：hdiutil、访达（osascript）、SetFile、iconutil、tiffutil、codesign。
+# 用 xcodegen、xcodebuild 构建背景图工具，映像使用 macOS 自带工具制作。
 # 排版要让访达写进映像里的 .DS_Store，所以第一次运行时系统可能要求允许"终端"（或调用它的程序）控制"访达"。
 set -euo pipefail
 export LC_ALL=C
@@ -45,9 +45,18 @@ cleanup() {
 trap cleanup EXIT
 
 # 1. 背景图（1x 和 2x 合成一张 TIFF，视网膜屏上不糊）和卷图标。
-/usr/bin/xcrun swiftc -O "$root/Tools/integration/dmg-background.swift" -o "$work/dmg-background" 2> "$work/swiftc.log" ||
-    fail "背景图脚本编译失败，见 $work/swiftc.log"
-"$work/dmg-background" "$work"
+derived="${CYANO_DERIVED_DATA:-$work/DerivedData}"
+[[ "$derived" == /* ]] || derived="$root/$derived"
+mkdir -p "$derived"
+: > "$derived/.metadata_never_index"
+if ! (cd "$root" && xcodegen generate --quiet &&
+    xcodebuild -project CyanoVoiceTyping.xcodeproj -scheme CyanoDMGBackground \
+        -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath "$derived" build
+) > "$work/background-build.log" 2>&1; then
+    tail -30 "$work/background-build.log" >&2
+    fail "背景图工具构建失败"
+fi
+"$derived/Build/Products/Release/CyanoDMGBackground" "$work"
 /usr/bin/tiffutil -cathidpicheck "$work/background.png" "$work/background@2x.png" -out "$work/background.tiff" 2> /dev/null
 
 iconset="$work/VolumeIcon.iconset"
@@ -69,7 +78,7 @@ app_kib="$(/usr/bin/du -A -sk "$app" | /usr/bin/awk '{print $1}')"
 size_mb=$(( app_kib * 1024 * 11 / 10 / 1000000 + 300 ))
 /usr/bin/hdiutil create -quiet -size "${size_mb}m" -fs HFS+ -volname "$volume_name" -type UDIF "$work/rw.dmg"
 mkdir "$mountpoint"
-/usr/bin/hdiutil attach -quiet -readwrite -noverify -noautoopen -mountpoint "$mountpoint" "$work/rw.dmg"
+/usr/bin/hdiutil attach -quiet -readwrite -noverify -nobrowse -noautoopen -mountpoint "$mountpoint" "$work/rw.dmg"
 # 制作期间不让系统索引这个卷，卸载前再去掉标记，最终映像里不带它。
 : > "$mountpoint/.metadata_never_index"
 

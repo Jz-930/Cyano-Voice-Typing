@@ -4,10 +4,15 @@ struct PreviewActivity {
         case speech
         case closing
         case resumed
+        case resumedAfterLongPause
+
+        var resuming: Bool { self == .resumed || self == .resumedAfterLongPause }
     }
 
     private static let frameSamples = SpeechAudio.sampleRate / 100
     private static let pauseSamples = 3 * SpeechAudio.sampleRate / 10
+    // 普通间隔加一次停顿确认。长停顿有余裕时才尝试提前复声。
+    private static let longPauseSamples = 8 * SpeechAudio.sampleRate / 10
     private static let includedTailSamples = SpeechAudio.sampleRate / 10
     private static let minimumLevel: Float = 0.0012
     private static let maximumBackgroundLevel: Float = 0.003
@@ -48,18 +53,18 @@ struct PreviewActivity {
         }
 
         if level > max(Self.minimumLevel, backgroundLevel * 1.8) {
-            let resumed = isQuiet && lastActiveSample > 0
-            isQuiet = false
-            lastActiveSample = analyzedSamples
-            if resumed || pending == .resumed {
-                pending = .resumed
-            } else {
+            if isQuiet && lastActiveSample > 0 {
+                let quietSamples = analyzedSamples - Self.frameSamples - lastActiveSample
+                pending = quietSamples >= Self.longPauseSamples ? .resumedAfterLongPause : .resumed
+            } else if pending?.resuming != true {
                 pending = .speech
             }
+            isQuiet = false
+            lastActiveSample = analyzedSamples
         } else if !isQuiet, analyzedSamples - lastActiveSample >= Self.pauseSamples {
             isQuiet = true
             // 已送出的请求若包含至少 100 毫秒停顿，就够做这次收尾了。
-            if pending != .resumed, lastRequestedSample - lastActiveSample < Self.includedTailSamples {
+            if pending?.resuming != true, lastRequestedSample - lastActiveSample < Self.includedTailSamples {
                 pending = .closing
             }
         }

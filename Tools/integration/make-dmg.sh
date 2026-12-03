@@ -146,7 +146,8 @@ done
 identity="$(cd "$work" && /usr/bin/codesign -d --extract-certificates="$work/cert" "$app" 2> /dev/null &&
     /usr/bin/shasum -a 1 "$work/cert0" | /usr/bin/awk '{print toupper($1)}')"
 [[ -n "$identity" ]] || fail "取不到应用的签名证书"
-/usr/bin/codesign --sign "$identity" --timestamp=none "$work/final.dmg"
+bundle_id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")"
+/usr/bin/codesign --sign "$identity" --identifier "$bundle_id.dmg" --timestamp=none "$work/final.dmg"
 /usr/bin/codesign --verify --strict "$work/final.dmg"
 /usr/bin/hdiutil verify -quiet "$work/final.dmg"
 /bin/mv "$work/final.dmg" "$output"

@@ -49,4 +49,10 @@ Cyano Voice Typing 是一个只为 Apple Silicon Mac 开发的语音输入工具
 
 ## 打包
 
-模型权重不进仓库，打包时从本机的模型目录取（默认是仓库根的 `models/`，也可以用环境变量 `CYANO_MODELS_SOURCE` 指定）。`Tools/integration/package-release.sh build` 构建并校验签名好的正式版应用，`Tools/integration/package-release.sh split <应用路径>` 把它压缩并拆成每个小于 2 GB 的分卷，同时生成校验值和合并说明。两步的产物默认都在 `dist/` 下，不入库。
+模型权重不进仓库，打包时从本机的模型目录取（默认是仓库根的 `models/`，也可以用环境变量 `CYANO_MODELS_SOURCE` 指定）。在干净的工作区运行：
+
+```bash
+Tools/integration/package-release.sh release
+```
+
+它构建并校验签名好的正式版，做成能拖拽安装的磁盘映像 `Cyano Voice Typing <版本号>.dmg`（排版和背景见 `Tools/integration/make-dmg.sh`、`dmg-background.swift`），再切出每段小于 2 GB 的拆分段，连同校验值和安装说明放进 `dist/<提交号>/`（不入库）。第一次运行时系统可能要求允许终端控制“访达”，映像的窗口排版靠它写入。

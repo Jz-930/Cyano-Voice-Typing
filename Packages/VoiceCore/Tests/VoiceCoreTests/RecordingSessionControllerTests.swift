@@ -176,6 +176,24 @@ struct RecordingSessionControllerTests {
         #expect(text.count == Int((0.3 * SimulatedSpeechEngine.charactersPerSecond).rounded(.up)))
     }
 
+    @Test func 收尾阶段设备断开也保留音频供重试() async {
+        let source = ScriptedAudioSource(chunkDuration: 0.05, interruptAfterChunks: 4)
+        let (rig, log) = Self.makeRig(source: source)
+        rig.controller.start()
+        await waitUntil(3, "收到首块音频") { rig.controller.recordedDuration > 0 }
+        rig.controller.stop()
+        await waitUntil(3, "报告收尾中断") { !log.events.isEmpty }
+        guard case let .failed(failure) = rig.controller.phase else {
+            Issue.record("设备在尾音阶段断开后应进入失败态")
+            return
+        }
+        #expect(failure.kind == .audioInterrupted)
+        #expect(failure.canRetry)
+        rig.controller.retry()
+        await waitUntil(3, "重试后送达") { rig.controller.phase == .idle }
+        #expect(await rig.delivery.texts.count == 1)
+    }
+
     @Test func 麦克风打不开时不能重试() async {
         let source = ScriptedAudioSource()
         await source.failNextStart(with: .permissionDenied)

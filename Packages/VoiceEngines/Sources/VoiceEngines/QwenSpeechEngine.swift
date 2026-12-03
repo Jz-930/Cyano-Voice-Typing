@@ -140,26 +140,19 @@ public actor QwenSpeechEngine: SpeechEngine {
         let samples = request.samples
         let preview = request.purpose == .preview
         let quiet = SpeechChunker.quietPauses(in: samples[prefix.endSample...])
-        var vadPauses: [Range<Int>] = []
-        let needsVAD = !preview || quiet.isEmpty
-        if needsVAD, let detector = try loadVAD() {
-            try Task.checkCancellation()
-            // 预览只分析尚未定稿的尾部；最终识别分析完整录音。
-            do {
-                vadPauses = try detector.pauseRanges(in: samples[prefix.endSample...])
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                // 检测器不可用时继续采用已找到的低电平停顿。
-                vadPauses = []
-            }
-        }
+        // 最终识别分析完整录音。预览在合法窗口找不到低电平停顿时才启动检测。
+        var vadPauses = preview ? nil : try speechPauses(in: samples[...])
         var stable = prefix
         let overlap = SpeechChunker.overlapSamples
         let limit = preview ? SpeechChunker.previewLimit : 10 * SpeechAudio.sampleRate
         while samples.count - stable.endSample > limit {
-            let boundary = SpeechChunker.boundary(from: stable.endSample, through: samples.count, quiet: quiet,
-                                                  vadPauses: vadPauses, purpose: request.purpose)
+            let boundary = try SpeechChunker.boundary(from: stable.endSample, through: samples.count, quiet: quiet,
+                                                       purpose: request.purpose) {
+                if let vadPauses { return vadPauses }
+                let detected = try speechPauses(in: samples[prefix.endSample...])
+                vadPauses = detected
+                return detected
+            }
             let start = max(0, stable.endSample - (stable.overlapsNextChunk ? overlap : 0))
             let text = try decode(request, range: start..<boundary.leftEnd)
             stable.text = SpeechChunker.joining(stable.text, text, overlapping: stable.overlapsNextChunk)
@@ -171,6 +164,18 @@ public actor QwenSpeechEngine: SpeechEngine {
         let start = max(0, stable.endSample - (stable.overlapsNextChunk ? overlap : 0))
         let tail = try decode(request, range: start..<samples.count)
         return SpeechChunker.joining(stable.text, tail, overlapping: stable.overlapsNextChunk)
+    }
+
+    private func speechPauses(in samples: ArraySlice<Float>) throws -> [Range<Int>] {
+        guard let detector = try loadVAD() else { return [] }
+        do {
+            return try detector.pauseRanges(in: samples)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // 检测器不可用时继续采用低电平停顿和重叠切分。
+            return []
+        }
     }
 
     private func decode(_ request: TranscriptionRequest, range: Range<Int>) throws -> String {

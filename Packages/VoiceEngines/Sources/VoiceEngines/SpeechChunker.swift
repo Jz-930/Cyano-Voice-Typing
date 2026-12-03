@@ -32,14 +32,16 @@ enum SpeechChunker {
     }
 
     /// 取目标时长附近的中断点。未闭合的尾部停顿不当作可定稿的边界。
-    static func boundary(from start: Int, through end: Int, quiet: [Range<Int>], vadPauses: [Range<Int>],
-                         purpose: TranscriptionRequest.Purpose) -> Boundary {
+    static func boundary(from start: Int, through end: Int, quiet: [Range<Int>],
+                         purpose: TranscriptionRequest.Purpose, vadPauses: () throws -> [Range<Int>]) rethrows -> Boundary {
         let minimum = start + 3 * SpeechAudio.sampleRate
         let target = start + 5 * SpeechAudio.sampleRate
         let maximum = min(end - SpeechAudio.sampleRate / 2,
                           start + (purpose == .preview ? previewLimit : 10 * SpeechAudio.sampleRate))
-        if let cut = pauseCenter(in: quiet, from: minimum, through: maximum, near: target)
-            ?? pauseCenter(in: vadPauses, from: minimum, through: maximum, near: target) {
+        if let cut = pauseCenter(in: quiet, from: minimum, through: maximum, near: target) {
+            return Boundary(sample: cut, overlap: false)
+        }
+        if let cut = try pauseCenter(in: vadPauses(), from: minimum, through: maximum, near: target) {
             return Boundary(sample: cut, overlap: false)
         }
         return Boundary(sample: purpose == .preview ? min(maximum, target) : maximum, overlap: true)

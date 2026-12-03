@@ -15,8 +15,7 @@ public enum EngineChoice: Codable, Equatable, Sendable, Hashable {
 public struct SessionSettings: Codable, Equatable, Sendable {
     /// 是否在录音时显示预览。
     public var previewEnabled: Bool
-    /// 两次预览重识别之间至少隔多久（秒）。上一轮没完成时跳过，不排队。
-    /// 暂定值，待实测包确认（见交接说明《交给实现方的活》）。
+    /// 两次预览开始之间的目标间隔（秒）。上一轮没完成时不排队。
     public var previewInterval: Double
     /// 录到多少秒才开始出预览。
     public var minimumPreviewAudio: Double
@@ -25,7 +24,7 @@ public struct SessionSettings: Codable, Equatable, Sendable {
     /// 引擎闲置多久后释放内存（秒）；nil 表示不释放。默认 30 秒（D22）。
     public var idleUnloadAfter: Double?
 
-    public init(previewEnabled: Bool = true, previewInterval: Double = 0.7, minimumPreviewAudio: Double = 0.6,
+    public init(previewEnabled: Bool = true, previewInterval: Double = 0.5, minimumPreviewAudio: Double = 0.6,
                 tailDuration: Double = 1.0, idleUnloadAfter: Double? = 30) {
         self.previewEnabled = previewEnabled
         self.previewInterval = previewInterval

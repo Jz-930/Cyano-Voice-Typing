@@ -67,6 +67,7 @@ public final class RecordingSessionController {
     @ObservationIgnored private var engineTask: Task<Void, Never>?
     @ObservationIgnored private var engineTransition: Task<Void, Never>?
     @ObservationIgnored private var engineRevision = 0
+    @ObservationIgnored private var unloadingEngineRevision: Int?
     @ObservationIgnored private var idleTask: Task<Void, Never>?
     @ObservationIgnored private var memoryPressureSource: (any DispatchSourceMemoryPressure)?
     @ObservationIgnored private var releaseForMemoryPressure = false
@@ -223,7 +224,12 @@ public final class RecordingSessionController {
 
     /// 空闲或失败待重试时可释放模型。重试的录音和文字独立于模型保留。
     public func unloadEngine() async {
-        if let transition = engineTransition { await transition.value }
+        if let transition = engineTransition {
+            let revision = engineRevision
+            let alreadyUnloading = unloadingEngineRevision == revision
+            await transition.value
+            guard !alreadyUnloading, engineRevision == revision else { return }
+        }
         guard !isShutDown, !Task.isCancelled, canReleaseEngine, engineTransition == nil else { return }
         releaseForMemoryPressure = false
         let engine = engine
@@ -235,7 +241,10 @@ public final class RecordingSessionController {
             guard let self, self.engineIsCurrent(revision) else { return }
             self.engineState = state
             self.engineTransition = nil
+            self.unloadingEngineRevision = nil
+            if self.canReleaseEngine { self.releaseForMemoryPressure = false }
         }
+        unloadingEngineRevision = revision
         engineTransition = transition
         await transition.value
     }

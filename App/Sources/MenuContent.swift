@@ -49,7 +49,11 @@ struct MenuContent: View {
             Button("演示会话：开始 / 结束") { model.toggleSession() }
             Button("显示占位浮窗") { model.showPanel() }
             Button("隐藏浮窗") { model.hidePanel() }
-            Button("恢复默认位置") { model.resetPanelPosition() }
+            Button("恢复胶囊默认位置") { model.resetPanelPosition() }
+            Divider()
+            Toggle("岛（贴摄像头开孔）", isOn: Binding(get: { model.panelMode == .island }, set: { if $0 { model.setPanelMode(.island) } }))
+                .disabled(FloatingPanelHost.notch() == nil)
+            Toggle("胶囊（程序坞上方）", isOn: Binding(get: { model.panelMode == .capsule }, set: { if $0 { model.setPanelMode(.capsule) } }))
         }
 
         Menu("调试") {

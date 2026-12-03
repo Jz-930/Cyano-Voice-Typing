@@ -30,6 +30,7 @@ final class AppModel {
     private(set) var hotkeyError: String?
     private(set) var lastHotkeyAction: String?
     private(set) var lastDebugResult: String?
+    private(set) var panelMode: PanelPlacementMode = .capsule
 
     @ObservationIgnored let hotkeys = HotkeyService()
     @ObservationIgnored let panel = FloatingPanelHost()
@@ -72,6 +73,7 @@ final class AppModel {
         plan = CapabilityPlan.evaluate(snapshot, hotkeys: saved)
 
         panel.setContent(panelFactory.makeContent(model: panelModel))
+        panelMode = panel.setMode(.island) // 主形态"上岛"；没有开孔的屏幕自动退回胶囊
         session.onStateChange = { [weak self] in self?.sessionChanged($0) }
         hotkeys.onAction = { [weak self] in self?.handleHotkey($0) }
         hotkeys.onEscape = { [weak self] in self?.session.cancel() }
@@ -202,6 +204,7 @@ final class AppModel {
     }
 
     func hidePanel() { panel.hide() }
+    func setPanelMode(_ mode: PanelPlacementMode) { panelMode = panel.setMode(mode) }
     func resetPanelPosition() { panel.resetPosition() }
 
     // MARK: - 调试

@@ -1,4 +1,5 @@
 import SwiftUI
+import SystemKit
 
 /// 占位浮窗：一个胶囊，图标加一行字。最终视觉由界面线（VoiceUI）提供，这里只用来验证浮窗机制。
 struct PlaceholderPanelFactory: PanelContentFactory {
@@ -9,8 +10,38 @@ struct PlaceholderPanelFactory: PanelContentFactory {
 
 struct PanelPlaceholderView: View {
     let model: PanelModel
+    @Environment(PanelHostContext.self) private var host
 
     var body: some View {
+        if host.mode == .island, let notch = host.notchSize {
+            island(notch: notch)
+        } else {
+            capsule
+        }
+    }
+
+    /// 岛：黑色，顶部一段藏在开孔后面，文字放在开孔下方，底部圆角，和开孔融成一体。
+    private func island(notch: CGSize) -> some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: notch.height)
+            row.padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 12)
+        }
+        .frame(minWidth: notch.width + 180)
+        .foregroundStyle(.white)
+        .background(.black, in: UnevenRoundedRectangle(bottomLeadingRadius: 20, bottomTrailingRadius: 20))
+    }
+
+    private var capsule: some View {
+        row
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
+            .padding(12) // 给阴影留地方
+            .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+    }
+
+    private var row: some View {
         HStack(spacing: 10) {
             Image(systemName: symbol)
                 .symbolEffect(.variableColor.iterative, isActive: isListening)
@@ -20,12 +51,6 @@ struct PanelPlaceholderView: View {
                 .font(.system(size: 13, weight: .medium))
                 .lineLimit(1)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
-        .padding(12) // 给阴影留地方
-        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
     }
 
     private var isListening: Bool {

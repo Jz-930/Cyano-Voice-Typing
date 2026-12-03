@@ -2,7 +2,7 @@
 # 向运行中的开发版发送调试指令（Darwin 通知，只在 Debug 构建里生效），并打印随后 3 秒内的应用日志。
 # 用法：Tools/system/debug.sh <指令>
 # 指令：shortPaste shortAccessibility longPaste clipboardOnly demoToggle panelShow panelHide panelReset
-#       hotkeyDefault hotkeyComboOnly hotkeySystemReserved status
+#       panelIsland panelCapsule hotkeyDefault hotkeyComboOnly hotkeySystemReserved status
 #       request.microphone request.accessibility request.inputMonitoring
 set -u
 [ $# -ge 1 ] || { sed -n '3,6p' "$0"; exit 1; }

@@ -91,6 +91,8 @@ enum DebugInsertion {
             register("panelShow") { [weak model] in model?.showPanel() }
             register("panelHide") { [weak model] in model?.hidePanel() }
             register("panelReset") { [weak model] in model?.resetPanelPosition() }
+            register("panelIsland") { [weak model] in model?.setPanelMode(.island) }
+            register("panelCapsule") { [weak model] in model?.setPanelMode(.capsule) }
             register("hotkeyDefault") { [weak model] in model?.choose(.default) }
             register("hotkeyComboOnly") { [weak model] in model?.choose(HotkeyConfiguration(combo: .optionSpace)) }
             register("hotkeySystemReserved") { [weak model] in
@@ -103,7 +105,7 @@ enum DebugInsertion {
             register("status") { [weak model] in
                 guard let model else { return }
                 let p = model.permissions
-                DebugInsertion.log.notice("状态：会话=\(String(describing: model.dictation), privacy: .public) 快捷键=\(model.plan.effectiveHotkeys.summary, privacy: .public) 错误=\(model.hotkeyError ?? "无", privacy: .public) 麦克风=\(p.microphone.rawValue, privacy: .public) 辅助功能=\(p.accessibility.rawValue, privacy: .public) 输入监控=\(p.inputMonitoring.rawValue, privacy: .public) 浮窗可见=\(model.panel.isVisible) 浮窗位置=\(NSStringFromRect(model.panel.frame), privacy: .public) Esc接管=\(model.hotkeys.isEscapeCaptured)")
+                DebugInsertion.log.notice("状态：会话=\(String(describing: model.dictation), privacy: .public) 快捷键=\(model.plan.effectiveHotkeys.summary, privacy: .public) 错误=\(model.hotkeyError ?? "无", privacy: .public) 麦克风=\(p.microphone.rawValue, privacy: .public) 辅助功能=\(p.accessibility.rawValue, privacy: .public) 输入监控=\(p.inputMonitoring.rawValue, privacy: .public) 浮窗形态=\(model.panelMode.rawValue, privacy: .public) 开孔=\(FloatingPanelHost.notch().map { NSStringFromRect($0.rect) } ?? "无", privacy: .public) 浮窗可见=\(model.panel.isVisible) 浮窗位置=\(NSStringFromRect(model.panel.frame), privacy: .public) Esc接管=\(model.hotkeys.isEscapeCaptured)")
             }
         }
 

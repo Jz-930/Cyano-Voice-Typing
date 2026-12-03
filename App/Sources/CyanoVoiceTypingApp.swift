@@ -1,4 +1,5 @@
 import AppKit
+import CoreFoundation
 import SwiftUI
 import VoiceUI
 
@@ -54,9 +55,18 @@ private final class AppLifecycle: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !terminating else { return .terminateLater }
         terminating = true
-        Task {
-            await AppModel.shared.prepareToQuit()
-            sender.reply(toApplicationShouldTerminate: true)
+        let model = AppModel.shared
+        model.prepareToQuit()
+        let inserter = model.inserter
+        Task.detached {
+            await inserter.finish()
+            // 调用 terminate 后 AppKit 可停在模态运行循环，主队列上的 Task 此时无法继续执行。
+            let mainLoop = CFRunLoopGetMain()
+            let modes = [RunLoop.Mode.default.rawValue, RunLoop.Mode.modalPanel.rawValue] as CFArray
+            CFRunLoopPerformBlock(mainLoop, modes) {
+                MainActor.assumeIsolated { NSApplication.shared.reply(toApplicationShouldTerminate: true) }
+            }
+            CFRunLoopWakeUp(mainLoop)
         }
         return .terminateLater
     }

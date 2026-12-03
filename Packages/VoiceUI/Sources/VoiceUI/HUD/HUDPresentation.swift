@@ -51,6 +51,7 @@ public enum HUDCardContent: Equatable, Sendable {
 /// 由 `HUDState` 推出来的"现在该画什么"。纯逻辑，可单测。
 public struct HUDPresentation: Equatable, Sendable {
     public var isVisible: Bool
+    public var copyReason: HUDCopyReason = .standard
     public var glyph: HUDGlyph
     public var card: HUDCardContent?
     public var placement: HUDPlacement
@@ -95,6 +96,7 @@ public struct HUDPresentation: Equatable, Sendable {
             glyph = .check
             card = nil
         case .delivered(.copiedToClipboard):
+            copyReason = state.copyReason
             glyph = .clipboard
             card = .copied
         case let .failed(failure):

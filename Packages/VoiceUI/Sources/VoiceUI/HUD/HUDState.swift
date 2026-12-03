@@ -10,6 +10,8 @@ import Foundation
 /// - 失败、麦克风中断 → `.failed(...)`；Esc 取消或收尾 → `.hidden`。
 public struct HUDState: Equatable, Sendable {
     public var phase: HUDPhase
+    /// 临时复制前需要确认的操作。只在已复制状态使用。
+    public var copyReason: HUDCopyReason
     /// 预览文字。只显示，不输入。聆听和处理中都用它。
     public var previewText: String
     public var model: HUDModelStatus
@@ -20,11 +22,13 @@ public struct HUDState: Equatable, Sendable {
 
     public init(phase: HUDPhase = .hidden,
                 previewText: String = "",
+                copyReason: HUDCopyReason = .standard,
                 model: HUDModelStatus = .ready,
                 inputLevel: Double = 0,
                 placement: HUDPlacement = .caretBelow)
     {
         self.phase = phase
+        self.copyReason = copyReason
         self.previewText = previewText
         self.model = model
         self.inputLevel = inputLevel
@@ -60,6 +64,20 @@ public enum HUDDelivery: Equatable, Sendable {
     case typed
     /// 无法直接输入，已复制到剪贴板，等用户手动粘贴。
     case copiedToClipboard
+}
+
+public enum HUDCopyReason: Equatable, Sendable {
+    case standard
+    case finishComposing
+    case confirmLocation
+
+    var hint: String {
+        switch self {
+        case .standard: Strings.HUD.copiedHint
+        case .finishComposing: Strings.HUD.copiedComposingHint
+        case .confirmLocation: Strings.HUD.copiedTargetHint
+        }
+    }
 }
 
 public struct HUDFailure: Equatable, Sendable {

@@ -51,10 +51,12 @@ final class DebugTriggers {
         register("status") { [weak model] in
             guard let model else { return }
             let panel = model.panel
-            let windows = NSApp.windows.filter(\.isVisible)
-                .map { "\($0.windowNumber == panel.windowNumber ? "panel" : $0.identifier?.rawValue ?? "")#\($0.windowNumber)" }
-                .joined(separator: " ")
-            DebugDictation.log.notice("隔离状态：\(model.settingsSummary, privacy: .public) 许可条目=\(model.thirdPartyNotices.count) 浮窗可见=\(panel.isVisible) 鼠标穿透=\(panel.ignoresMouseEvents) 摆法=\(model.panelModel.placement.rawValue, privacy: .public) 窗口=\(windows, privacy: .public)")
+            var windows = WindowRouter.WindowID.allCases.compactMap { id -> String? in
+                guard let window = WindowRouter.window(id), window.isVisible else { return nil }
+                return "\(id.rawValue)#\(window.windowNumber)"
+            }
+            if panel.isVisible { windows.append("panel#\(panel.windowNumber)") }
+            DebugDictation.log.notice("隔离状态：\(model.settingsSummary, privacy: .public) 许可条目=\(model.thirdPartyNotices.count) 浮窗可见=\(panel.isVisible) 鼠标穿透=\(panel.ignoresMouseEvents) 摆法=\(model.panelModel.placement.rawValue, privacy: .public) 窗口=\(windows.joined(separator: " "), privacy: .public)")
         }
         register("quit") { NSApp.terminate(nil) }
     }

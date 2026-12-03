@@ -4,6 +4,7 @@ import SwiftUI
 struct HUDCard: View {
     let content: HUDCardContent
     let freshStart: Int
+    var copyReason: HUDCopyReason = .standard
     let growsUpward: Bool
     let actions: HUDActions
     var namespace: Namespace.ID?
@@ -34,7 +35,7 @@ struct HUDCard: View {
                         message(title: Strings.HUD.emptyResult, detail: nil, separator: "")
                             .transition(crossfade)
                     case .copied:
-                        message(title: Strings.HUD.copied, detail: Strings.HUD.copiedHint, separator: "")
+                        message(title: Strings.HUD.copied, detail: copyReason.hint, separator: "")
                             .transition(crossfade)
                     case let .failure(failure):
                         message(title: Self.title(for: failure.reason), detail: Self.detail(for: failure), separator: " · ")

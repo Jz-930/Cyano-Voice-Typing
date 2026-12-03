@@ -64,8 +64,7 @@ final class AppModel {
     @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var clipboardCleanup: Task<Void, Never>?
     @ObservationIgnored private var engineTransition: Task<Void, Never>?
-    @ObservationIgnored private var pressureSource: (any DispatchSourceMemoryPressure)?
-    @ObservationIgnored private var releaseForPressure = false
+    @ObservationIgnored private var releaseRequested = false
     @ObservationIgnored private var isQuitting = false
     @ObservationIgnored private var isResetting = false
     @ObservationIgnored private var isCapturingShortcut = false
@@ -215,7 +214,6 @@ final class AppModel {
         permissionMonitor.start()
         applyHotkeys(plan.effectiveHotkeys)
         microphoneNotifications = MicrophoneNotifications { [weak self] in self?.refreshMicrophones() }
-        monitorMemoryPressure()
         refreshLoginItem()
         log.notice("应用启动完成")
     }
@@ -426,7 +424,7 @@ final class AppModel {
     /// 录音和可重试失败保留当前引擎。回到空闲后把最新请求应用一次。
     private func applyPendingEngineChange() {
         guard !isQuitting, controller.phase == .idle, engineTransition == nil,
-              controller.settings.engine != activeEngineChoice || releaseForPressure else { return }
+              controller.settings.engine != activeEngineChoice || releaseRequested else { return }
         engineTransition = Task { [weak self] in
             guard let self else { return }
             while !isQuitting, controller.phase == .idle {
@@ -437,8 +435,8 @@ final class AppModel {
                     engineMemoryBaseline = nil
                     await controller.replaceEngine(EngineSetup.makeEngine(for: choice))
                     activeEngineChoice = choice
-                } else if releaseForPressure {
-                    releaseForPressure = false
+                } else if releaseRequested {
+                    releaseRequested = false
                     if controller.engineState == .ready || controller.engineState == .loading {
                         await controller.unloadEngine()
                     }
@@ -448,19 +446,6 @@ final class AppModel {
             }
             engineTransition = nil
         }
-    }
-
-    private func monitorMemoryPressure() {
-        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
-        source.setEventHandler { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.releaseForPressure = true
-                self.applyPendingEngineChange()
-            }
-        }
-        source.resume()
-        pressureSource = source
     }
 
     // MARK: - 设置
@@ -582,7 +567,7 @@ final class AppModel {
                 applyHotkeys(plan.effectiveHotkeys)
             }
             updateInputDevice(nil)
-            releaseForPressure = true
+            releaseRequested = true
             applyPendingEngineChange()
         }
     }
@@ -595,7 +580,7 @@ final class AppModel {
         #endif
     }
 
-    func prepareToQuit() async {
+    func prepareToQuit() {
         guard !isQuitting else { return }
         isQuitting = true
         cancelPendingStart()
@@ -607,8 +592,6 @@ final class AppModel {
         panelModel.previewText = ""
         panelModel.stage = .idle
         panel.hide()
-        await clipboardCleanup?.value
-        await inserter.finish()
         #if DEBUG
             if DebugDictation.isIsolated {
                 testTarget.clear()
@@ -826,7 +809,11 @@ final class AppModel {
             let outcome = deliveryPolicy.lastOutcome
             deliveryPolicy.lastOutcome = nil
             if method == .copiedToClipboard {
-                let reason = if case let .copiedToClipboard(r) = outcome { r.userFacingText } else { "" }
+                let reason: HUDCopyReason = switch outcome {
+                case .copiedToClipboard(.markedText): .finishComposing
+                case .copiedToClipboard(.targetChanged): .confirmLocation
+                default: .standard
+                }
                 panelModel.stage = .delivered(.copiedToClipboard(reason: reason))
             } else {
                 panelModel.stage = .delivered(.inserted)
@@ -949,7 +936,9 @@ final class AppModel {
             case "previewLong": panelModel.previewText = long; panelModel.stage = .recording
             case "processing": panelModel.previewText = short; panelModel.stage = .processing
             case "typed": panelModel.stage = .delivered(.inserted)
-            case "copied": panelModel.stage = .delivered(.copiedToClipboard(reason: ""))
+            case "copied": panelModel.stage = .delivered(.copiedToClipboard(reason: .standard))
+            case "copiedComposing": panelModel.stage = .delivered(.copiedToClipboard(reason: .finishComposing))
+            case "copiedTarget": panelModel.stage = .delivered(.copiedToClipboard(reason: .confirmLocation))
             case "empty": panelModel.stage = .emptyResult
             case "failed": panelModel.stage = .failed(kind: .recognition, message: "", canRetry: true)
             case "micLost": panelModel.stage = .failed(kind: .microphoneInterrupted, message: "", canRetry: true)
@@ -957,7 +946,7 @@ final class AppModel {
             }
         }
 
-        static let debugPanelSamples = ["loading", "listening", "preview", "previewLong", "processing", "typed", "copied",
+        static let debugPanelSamples = ["loading", "listening", "preview", "previewLong", "processing", "typed", "copied", "copiedComposing", "copiedTarget",
                                         "empty", "failed", "micLost", "hide"]
 
         func debugSetAppearance(_ name: String) {

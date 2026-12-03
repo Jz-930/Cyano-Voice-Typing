@@ -16,6 +16,8 @@ enum Strings {
         static var recognizing: String { String(localized: "正在识别…", bundle: .module) }
         static var copied: String { String(localized: "已复制", bundle: .module) }
         static var copiedHint: String { String(localized: "，请在 30 秒内按 ⌘V 粘贴", bundle: .module) }
+        static var copiedComposingHint: String { String(localized: "，请先结束组字，并在 30 秒内按 ⌘V 粘贴", bundle: .module) }
+        static var copiedTargetHint: String { String(localized: "，请先确认输入位置，并在 30 秒内按 ⌘V 粘贴", bundle: .module) }
         static var retry: String { String(localized: "重试", bundle: .module) }
         static var discard: String { String(localized: "丢弃这次录音", bundle: .module) }
 

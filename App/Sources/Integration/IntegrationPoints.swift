@@ -1,5 +1,6 @@
 import SwiftUI
 import SystemKit
+import VoiceUI
 
 // 各功能包在 App 里的接入点。
 //
@@ -108,8 +109,8 @@ enum PanelFailureKind: Equatable, Sendable {
 enum PanelDelivery: Equatable, Sendable {
     /// 已直接输入到目标应用。
     case inserted
-    /// 已复制到剪贴板，需要用户按 ⌘V；`reason` 是给用户看的原因。
-    case copiedToClipboard(reason: String)
+    /// 已复制到剪贴板，需要用户按 ⌘V；`reason` 区分粘贴前需采取的步骤。
+    case copiedToClipboard(reason: HUDCopyReason)
 }
 
 /// 识别模型的状态。

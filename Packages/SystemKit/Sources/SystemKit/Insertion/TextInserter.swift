@@ -253,27 +253,4 @@ public actor TextInserter {
         guard pending?.changeCount == expected else { return }
         restoreLease()
     }
-
-    /// 仅保留旧调试菜单需要的定位元数据。
-    public struct FocusReport: Sendable, CustomStringConvertible {
-        public var appName: String?
-        public var role: String?
-        public var selectedTextSettable: Bool
-        public var isSecureField: Bool
-        public var description: String {
-            "应用=\(appName ?? "?") 角色=\(role ?? "?") 可写选中=\(selectedTextSettable) 密码框=\(isSecureField)"
-        }
-    }
-
-    public func focusReport() -> FocusReport? {
-        guard AXIsProcessTrusted(), let element = AccessibilityText.focusedElement() else { return nil }
-        let info = AccessibilityText.info(element)
-        let name = NSRunningApplication(processIdentifier: info.appPID)?.localizedName
-        return FocusReport(appName: name, role: info.role, selectedTextSettable: info.selectedTextSettable,
-                           isSecureField: info.isSecure)
-    }
-
-    /// 兼容尚未合入的旧调试菜单。目标是否收到文字由专用测试窗口自行确认。
-    @available(*, deprecated, message: "送达不读回目标正文，请使用专用测试窗口")
-    public func focusedValueContains(_: String) -> Bool? { nil }
 }

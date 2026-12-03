@@ -107,7 +107,7 @@ public struct HUDView: View {
         case .listeningRing: return Strings.HUD.a11yListening
         case .spinner: return Strings.HUD.a11yProcessing
         case .check: return Strings.HUD.a11yTyped
-        case .clipboard: return Strings.HUD.copied + Strings.HUD.copiedHint
+        case .clipboard: return Strings.HUD.copied + presentation.copyReason.hint
         case .alert, .micOff:
             if presentation.card == .emptyResult { return Strings.HUD.emptyResult }
             if case let .failure(failure) = presentation.card { return HUDCard.title(for: failure.reason) }
@@ -133,7 +133,8 @@ struct HUDBody: View {
             HStack(alignment: up ? .bottom : .top, spacing: HUDMetrics.dotCardSpacing) {
                 HUDDot(glyph: presentation.glyph, level: level, namespace: glass)
                 if let card = presentation.card {
-                    HUDCard(content: card, freshStart: freshStart, growsUpward: up, actions: actions, namespace: glass)
+                    HUDCard(content: card, freshStart: freshStart, copyReason: presentation.copyReason,
+                            growsUpward: up, actions: actions, namespace: glass)
                         .transition(cardTransition(anchor: up ? .bottomLeading : .topLeading))
                 }
             }

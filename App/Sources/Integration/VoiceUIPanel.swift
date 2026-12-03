@@ -91,8 +91,9 @@ final class VoiceUIPanelFactory: PanelContentFactory {
         case .delivered(.inserted):
             state.phase = .delivered(.typed)
             state.model = .ready
-        case .delivered(.copiedToClipboard):
+        case let .delivered(.copiedToClipboard(reason)):
             state.phase = .delivered(.copiedToClipboard)
+            state.copyReason = reason
             state.model = .ready
         case let .failed(kind, message, canRetry):
             let reason: HUDFailureReason = switch kind {

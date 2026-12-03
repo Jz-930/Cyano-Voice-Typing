@@ -3,6 +3,7 @@
 #   package-release.sh release [输出父目录]   一条命令出一个版本：<输出父目录>/<提交号>/ 下的安装映像、拆分段、校验值、安装说明
 #   package-release.sh build [输出父目录]     只构建并校验签名好的应用
 # 输出父目录缺省为仓库根的 dist/。模型从 CYANO_MODELS_SOURCE（缺省为仓库根的 models/）取。
+# 可用 CYANO_DMG_LAYOUT_TEMPLATE 指定已签名的排版模板，以免打开访达。
 set -euo pipefail
 export LC_ALL=C
 

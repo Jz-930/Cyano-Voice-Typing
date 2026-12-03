@@ -82,27 +82,36 @@ struct PreviewActivityTests {
         #expect(await engine.requests == [.preview])
     }
 
-    @Test func 提前预览复声不推后原有持续节拍() async {
+    @Test func 短停复声沿用原拍点_长停有余裕才提前() async {
         let source = SteppedAudioSource()
         let engine = SimulatedSpeechEngine(loadDelay: .zero, recognitionDelay: .zero)
-        let controller = RecordingSessionController(
-            engine: engine, audioSource: source, delivery: RecordingDelivery(),
-            settings: RecordingSessionControllerTests.fastSettings(), continuousPreviewInterval: 1.5)
+        var settings = RecordingSessionControllerTests.fastSettings()
+        settings.session.previewInterval = 0.5
+        let controller = RecordingSessionController(engine: engine, audioSource: source, delivery: RecordingDelivery(),
+                                                    settings: settings)
         defer { controller.shutdown() }
 
         controller.start()
         await waitUntil(3, "打开合成音频流") { await source.isOpen }
         let tone = ScriptedAudioSource.tone(seconds: 0.25)
         await source.emit(tone)
-        await waitUntil(1, "首个预览") { await engine.requests.count == 1 }
-        await source.emit(Array(repeating: 0, count: 6_400))
-        await waitUntil(1, "停顿收尾") { await engine.requests.count == 2 }
+        try? await Task.sleep(for: .milliseconds(180))
+        #expect(await engine.requests.isEmpty)
+        await waitUntil(1, "首个普通拍点") { await engine.requests.count == 1 }
 
-        try? await Task.sleep(for: .milliseconds(700))
+        await source.emit(Array(repeating: 0, count: 6_400))
+        await waitUntil(1, "短停收尾") { await engine.requests.count == 2 }
         await source.emit(tone)
-        await waitUntil(0.5, "提前预览复声") { await engine.requests.count == 3 }
+        try? await Task.sleep(for: .milliseconds(140))
+        #expect(await engine.requests.count == 2, "短停复声应保留下一普通拍点")
+        await waitUntil(1, "短停复声得到普通预览") { await engine.requests.count == 3 }
+
+        await source.emit(Array(repeating: 0, count: 14_400))
+        await waitUntil(1, "长停收尾") { await engine.requests.count == 4 }
         await source.emit(tone)
-        await waitUntil(1.1, "持续活动沿用收尾时建立的节拍") { await engine.requests.count == 4 }
+        await waitUntil(0.28, "距离下个普通拍点较远，长停复声可提前") {
+            await engine.requests.count == 5
+        }
     }
 
     @Test func 较慢候选只延长连续活动时的请求间隔() async {

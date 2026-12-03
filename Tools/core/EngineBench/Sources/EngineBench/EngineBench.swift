@@ -5,6 +5,7 @@ import VoiceEngines
 
 /// 用法：
 ///   engine-bench synth <corpus.json> <样本目录>
+///   engine-bench smoke --model 1.7b|0.6b --models-root <目录> --corpus <json> --samples <目录> --ids zh-01,en-01
 ///   engine-bench run --model 1.7b|0.6b --models-root <目录> --corpus <json> --samples <目录> --runs <次数> --out <结果.json>
 @main
 struct EngineBench {
@@ -18,8 +19,10 @@ struct EngineBench {
                 try SampleStore.synthesize(corpus: corpus, into: URL(filePath: arguments[2], directoryHint: .isDirectory))
             case "run":
                 try await BenchRun(options: parseOptions(Array(arguments.dropFirst()))).execute()
+            case "smoke":
+                try await SmokeRun(options: parseOptions(Array(arguments.dropFirst()))).execute()
             default:
-                throw BenchError("第一个参数应为 synth 或 run")
+                throw BenchError("第一个参数应为 synth、run 或 smoke")
             }
         } catch {
             FileHandle.standardError.write(Data("错误：\(error)\n".utf8))

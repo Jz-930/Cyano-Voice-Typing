@@ -4,6 +4,8 @@ import SwiftUI
 struct HUDDot: View {
     let glyph: HUDGlyph
     let level: Double
+    /// 省电模式的麦克风：设备是否已真正开始收音。
+    var captureStarted = true
     var namespace: Namespace.ID?
 
     @ReducedMotion private var reduceMotion
@@ -15,8 +17,16 @@ struct HUDDot: View {
             case .loadingRing:
                 LoadingRing().transition(swap)
             case .listeningRing:
-                ListeningRing(level: level)
-                    .animation(.spring(response: 0.16, dampingFraction: 0.62), value: level)
+                // 先分档：档位不变就不动；落回 0 档时慢慢落定再停住。
+                let ringLevel = HUDLevel.ringLevel(level)
+                ListeningRing(level: ringLevel)
+                    .animation(reduceMotion ? nil : ringLevel == 0 ? HUDMotion.levelSettle.animation(scale: motionScale) : HUDMotion.levelFollow,
+                               value: ringLevel)
+                    .transition(swap)
+            case .microphone:
+                symbol("microphone")
+                    .foregroundStyle(captureStarted ? Palette.HUDInk.primary : Palette.HUDInk.tertiary)
+                    .animation(HUDMotion.captureStart.animation(scale: motionScale), value: captureStarted)
                     .transition(swap)
             case .spinner:
                 SpinnerArc().transition(swap)
@@ -82,7 +92,7 @@ private struct LoadingRing: View {
     @ReducedMotion private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { context in
+        TimelineView(.animation(minimumInterval: HUDFrameLoop.loadingSpin.minimumInterval, paused: reduceMotion)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             Circle()
                 .inset(by: HUDMetrics.ringLineWidth / 2)
@@ -93,7 +103,9 @@ private struct LoadingRing: View {
     }
 }
 
-/// 聆听：墨绿细环。安静时慢慢呼吸；有声音时随音量放大、线变粗。墨绿只用在这种小图形上。
+/// 聆听：墨绿细环。安静时静止在 0.1.1 呼吸的中间样子；有声音时随音量放大、线变粗。墨绿只用在这种小图形上。
+///
+/// 0.2 起不再逐帧重绘：外形只由（分好档的）音量决定，音量档位变了才由外层动画补间过去，安静时一帧都不画。
 private struct ListeningRing: View, @MainActor Animatable {
     var level: Double
     @ReducedMotion private var reduceMotion
@@ -104,32 +116,33 @@ private struct ListeningRing: View, @MainActor Animatable {
     }
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let shape = Self.shape(level: level, time: t, reduceMotion: reduceMotion)
-            Circle()
-                .inset(by: shape.lineWidth / 2)
-                .stroke(Palette.accent, lineWidth: shape.lineWidth)
-                .frame(width: HUDMetrics.ringDiameter, height: HUDMetrics.ringDiameter)
-                .scaleEffect(shape.scale)
-                .opacity(shape.opacity)
-        }
+        let shape = Self.shape(level: level, reduceMotion: reduceMotion)
+        Circle()
+            .inset(by: shape.lineWidth / 2)
+            .stroke(Palette.accent, lineWidth: shape.lineWidth)
+            .frame(width: HUDMetrics.ringDiameter, height: HUDMetrics.ringDiameter)
+            .scaleEffect(shape.scale)
+            .opacity(shape.opacity)
     }
 
-    /// 细环在某一时刻的样子。安静（音量接近 0）走呼吸；音量上来后改由音量决定。
-    static func shape(level: Double, time: Double, reduceMotion: Bool) -> (scale: CGFloat, lineWidth: CGFloat, opacity: Double) {
+    /// 细环在某个音量下的样子。安静（音量 0）停在安静的样子；音量上来后改由音量决定。
+    static func shape(level: Double, reduceMotion: Bool) -> (scale: CGFloat, lineWidth: CGFloat, opacity: Double) {
+        HUDRingShape.at(level: level, reduceMotion: reduceMotion)
+    }
+}
+
+/// 细环外形的算法，拿出来单测。
+enum HUDRingShape {
+    static func at(level: Double, reduceMotion: Bool) -> (scale: CGFloat, lineWidth: CGFloat, opacity: Double) {
         let level = min(max(level, 0), 1)
         if reduceMotion {
-            // 不做循环动画；保留很小幅度的音量反馈，让人知道在收音。
+            // 保留很小幅度的音量反馈，让人知道在收音。
             return (0.95 + 0.12 * level, HUDMetrics.ringLineWidth, 1)
         }
-        let breath = 0.5 - 0.5 * cos(2 * .pi * time / HUDMotion.breathePeriod) // 0…1
-        let quietScale = 0.8 + 0.2 * breath
-        let quietOpacity = 0.7 + 0.3 * breath
         let talkScale = HUDMotion.talkMinScale + (HUDMotion.talkMaxScale - HUDMotion.talkMinScale) * level
-        let k = min(1, level * 5) // 音量到 0.2 就完全由音量说了算
-        let scale = quietScale * (1 - k) + talkScale * k
-        let opacity = quietOpacity * (1 - k) + k
+        let k = min(1, level * 5) // 音量到 0.2 就完全由音量说了算（和 0.1.1 一样）
+        let scale = HUDMotion.quietRingScale * (1 - k) + talkScale * k
+        let opacity = HUDMotion.quietRingOpacity * (1 - k) + k
         let lineWidth = HUDMetrics.ringLineWidth + (HUDMotion.talkMaxLineWidth - HUDMetrics.ringLineWidth) * level
         return (scale, lineWidth, opacity)
     }
@@ -138,7 +151,7 @@ private struct ListeningRing: View, @MainActor Animatable {
 /// 处理中：墨绿旋转弧，0.8 秒一圈。"减弱动态效果"下照转——它是进度指示，不是装饰。
 private struct SpinnerArc: View {
     var body: some View {
-        TimelineView(.animation) { context in
+        TimelineView(.animation(minimumInterval: HUDFrameLoop.processingSpin.minimumInterval)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             Circle()
                 .inset(by: HUDMetrics.arcLineWidth / 2)

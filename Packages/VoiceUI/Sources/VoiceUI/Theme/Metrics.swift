@@ -13,6 +13,14 @@ public enum HUDMetrics {
     public static let arcLineWidth: CGFloat = 2.4
     public static let arcFraction: CGFloat = 0.36
 
+    /// 省电模式的音量条：三根，宽 3、间距 2.5，最低 4（安静时停在这里）、最高 14。
+    public static let barWidth: CGFloat = 3
+    public static let barSpacing: CGFloat = 2.5
+    public static let barMinHeight: CGFloat = 4
+    public static let barMaxHeight: CGFloat = 14
+    /// "正在听"和音量条之间的距离。
+    public static let captureSpacing: CGFloat = 8
+
     /// 圆点与卡片的间距。
     public static let dotCardSpacing: CGFloat = 6
     /// 卡片高：一行 36，两行 59。

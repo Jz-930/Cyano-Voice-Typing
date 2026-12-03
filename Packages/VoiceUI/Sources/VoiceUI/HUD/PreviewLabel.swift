@@ -93,12 +93,12 @@ struct PreviewLabel: View {
     }
 }
 
-/// 光带：一条柔和的亮带从左到右扫过内容，1.4 秒一遍。内容传"亮色版"的同一段文字。
+/// 光带：一条柔和的亮带从左到右扫过内容，1.4 秒一遍，每秒最多刷新 30 次。内容传"亮色版"的同一段文字。
 struct Shimmer<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        TimelineView(.animation) { context in
+        TimelineView(.animation(minimumInterval: HUDFrameLoop.shimmer.minimumInterval)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             let phase = t.truncatingRemainder(dividingBy: HUDMotion.shimmerPeriod) / HUDMotion.shimmerPeriod
             content.mask {

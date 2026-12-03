@@ -24,6 +24,12 @@ public struct MenuBarMenu: View {
         }
         .disabled(!state.canToggleDictation)
 
+        // 省电模式：录音时不出预览，说完后一次出字。和设置里是同一个开关。
+        Toggle(isOn: Binding(get: { state.powerSaving }, set: { actions.setPowerSaving($0) })) {
+            Text(Strings.Menu.powerSaving)
+            Text(state.powerSavingNote)
+        }
+
         if !state.engines.isEmpty {
             Section(Strings.Menu.engines) {
                 ForEach(state.engines) { engine in
@@ -142,6 +148,22 @@ public enum MenuBarIcon {
     .padding(24)
 }
 
+#Preview("菜单栏 · 省电模式已打开") {
+    Menu("点开看菜单") {
+        MenuBarMenu(state: MenuBarSamples.powerSaving, actions: MenuBarActions())
+    }
+    .frame(width: 160)
+    .padding(40)
+}
+
+#Preview("菜单栏 · 录音途中改了省电模式") {
+    Menu("点开看菜单") {
+        MenuBarMenu(state: MenuBarSamples.powerSavingNextTime, actions: MenuBarActions())
+    }
+    .frame(width: 160)
+    .padding(40)
+}
+
 #Preview("菜单栏 · 菜单内容") {
     // 菜单内容要在真的菜单里才是菜单的样子；这里用下拉按钮承载，和菜单栏里点开一样。
     Menu("点开看菜单") {
@@ -173,4 +195,19 @@ public enum MenuBarSamples {
     }
 
     public static let idle = state(.idle)
+
+    /// 省电模式已打开。
+    public static let powerSaving: MenuBarState = {
+        var s = state(.idle)
+        s.powerSaving = true
+        return s
+    }()
+
+    /// 正在录音（普通模式开始的），途中把省电模式打开了：提示下次听写生效。
+    public static let powerSavingNextTime: MenuBarState = {
+        var s = state(.listening)
+        s.powerSaving = true
+        s.sessionPowerSaving = false
+        return s
+    }()
 }

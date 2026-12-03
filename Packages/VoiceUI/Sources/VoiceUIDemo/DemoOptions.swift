@@ -5,8 +5,8 @@ import VoiceUI
 ///
 /// ```
 /// VoiceUIDemo --tab hud|menu|settings|onboarding
-///             --timeline dictation|longDictation|copied|failureAndRetry|microphoneLost|noPreview|all
-///             --state 0…8            直接显示第几个状态（和时间线二选一）
+///             --timeline dictation|longDictation|copied|failureAndRetry|microphoneLost|noPreview|powerSaving|all
+///             --state 0…12           直接显示第几个状态（9–12 是省电模式）（和时间线二选一）
 ///             --speed 0.25           播放速度
 ///             --appearance light|dark
 ///             --placement caretBelow|caretAbove|aboveDock

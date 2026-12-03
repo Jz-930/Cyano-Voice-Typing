@@ -162,6 +162,10 @@ private struct RecognitionPage: View {
                 } label: {
                     TitledNote(title: Strings.Settings.idleRelease, note: Strings.Settings.idleReleaseNote)
                 }
+                // 省电模式：和菜单里的开关是同一个值。
+                Toggle(isOn: $values.powerSaving) {
+                    TitledNote(title: Strings.Settings.powerSaving, note: Strings.Settings.powerSavingNote)
+                }
             }
             hotkeySection
             Section {
@@ -591,6 +595,11 @@ private struct NoticeBlock: View {
 
 #Preview("设置 · 识别与输入") {
     @Previewable @State var values = SettingsSamples.values
+    SettingsView(values: $values, status: SettingsSamples.status, actions: SettingsActions())
+}
+
+#Preview("设置 · 省电模式已打开") {
+    @Previewable @State var values = { var v = SettingsSamples.values; v.powerSaving = true; return v }()
     SettingsView(values: $values, status: SettingsSamples.status, actions: SettingsActions())
 }
 

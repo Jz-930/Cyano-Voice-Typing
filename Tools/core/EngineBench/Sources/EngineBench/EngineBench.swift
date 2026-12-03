@@ -6,6 +6,7 @@ import VoiceEngines
 /// 用法：
 ///   engine-bench synth <corpus.json> <样本目录>
 ///   engine-bench smoke --model 1.7b|0.6b --models-root <目录> --corpus <json> --samples <目录> --ids zh-01,en-01
+///   engine-bench preview --model 1.7b|0.6b --models-root <目录> --corpus <json> --samples <目录> --out <结果.json>
 ///   engine-bench run --model 1.7b|0.6b --models-root <目录> --corpus <json> --samples <目录> --runs <次数> --out <结果.json>
 @main
 struct EngineBench {
@@ -19,10 +20,12 @@ struct EngineBench {
                 try SampleStore.synthesize(corpus: corpus, into: URL(filePath: arguments[2], directoryHint: .isDirectory))
             case "run":
                 try await BenchRun(options: parseOptions(Array(arguments.dropFirst()))).execute()
+            case "preview":
+                try await BenchRun(options: parseOptions(Array(arguments.dropFirst()))).executePreviewCheck()
             case "smoke":
                 try await SmokeRun(options: parseOptions(Array(arguments.dropFirst()))).execute()
             default:
-                throw BenchError("第一个参数应为 synth、run 或 smoke")
+                throw BenchError("第一个参数应为 synth、run、preview 或 smoke")
             }
         } catch {
             FileHandle.standardError.write(Data("错误：\(error)\n".utf8))
@@ -75,6 +78,14 @@ struct ReloadCycle: Codable {
     var footprintAfterUnloadGiB: Double
     var reloadSeconds: Double
     var footprintAfterReloadGiB: Double
+}
+
+struct PreviewCheckReport: Codable {
+    var model: String
+    var interval: Double
+    var cadence: PreviewCadenceReport
+    var together: AccuracyResult
+    var bySentence: AccuracyResult
 }
 
 struct BenchReport: Codable {
@@ -164,26 +175,12 @@ struct BenchRun {
         // 4. 相同句子的整段识别和逐句基线。
         var longform: [AccuracyResult] = []
         var longformBySentence: [AccuracyResult] = []
-        let items = sentencePrefix(60)
-        var recognizedSentences: [String: String] = [:]
-        for item in items {
-            recognizedSentences[item.id] = try await recognize(samples[item.id]!.samples).text
-        }
+        let sentenceResults = try await recognizeSentences(sentencePrefix(60))
         for target in [10.0, 30, 60] {
             let items = sentencePrefix(target)
-            let audio = passageAudio(items: items)
-            let text = items.map(\.text).joined()
-            let result = try await recognize(audio, language: .chinese)
-            let label = "passage-\(Int(target))s"
-            let bySentence = items.map { recognizedSentences[$0.id]! }.joined()
-            let combined = score(id: label, category: "passage", language: .chinese,
-                                 vocabulary: false, reference: text, hypothesis: result.text)
-            let baseline = score(id: label, category: "passage", language: .chinese,
-                                 vocabulary: false, reference: text, hypothesis: bySentence)
+            let (combined, baseline) = try await compareLongform(items, target: target, byID: sentenceResults)
             longform.append(combined)
             longformBySentence.append(baseline)
-            log(String(format: "整段 %.1f 秒：错误率 %.2f%%，同句逐句 %.2f%%", Double(audio.count) / 16_000,
-                       100 * combined.rate, 100 * baseline.rate))
         }
 
         // 5. 每轮模拟一场逐步增长的会话，预览共享前缀。另以实时节奏测 25 秒内的控制器刷新。
@@ -193,9 +190,7 @@ struct BenchRun {
             growingFinal.append(try await timing("最终 \(Int(target)) 秒", truncate(passage, target), times: runs))
         }
         let cadence = await measurePreviewCadence(samples: truncate(passage, 25), engine: engine)
-        let gaps = cadence.publicationGaps.map { String(format: "%.3f", $0) }.joined(separator: " / ")
-        log("20～25 秒窗口内模型返回 \(cadence.modelCompletions) 次，控制器文字更新 \(cadence.publicationCount) 次")
-        log("含窗口首尾的控制器文字更新间隔：\(gaps) 秒")
+        logCadence(cadence)
 
         // 6. 三类语料的准确率：指定语言、自动判断各一遍
         var accuracy: [AccuracyResult] = []
@@ -278,10 +273,57 @@ struct BenchRun {
             growingPreview: growingPreview, growingFinal: growingFinal, accuracy: accuracy, bias: bias,
             cancelLatencySeconds: cancelLatency, cancelledRuns: cancelledRuns, reloadCycles: cycles,
             firstRecognitionAfterReload: afterReloadFirst, lifetimePeakGiB: gib(ProcessMemory.lifetimePeakBytes()))
+        try write(report)
+    }
+
+    func executePreviewCheck() async throws {
+        try await engine.prepare()
+        let passage = passageAudio()
+        _ = try await recognize(truncate(passage, 3))
+        let cadence = await measurePreviewCadence(samples: truncate(passage, 25), engine: engine)
+        logCadence(cadence)
+        let items = sentencePrefix(60)
+        let references = try await recognizeSentences(items)
+        let (together, bySentence) = try await compareLongform(items, target: 60, byID: references)
+        try write(PreviewCheckReport(model: model.id, interval: SessionSettings.default.previewInterval,
+                                     cadence: cadence, together: together, bySentence: bySentence))
+    }
+
+    private func write(_ report: some Encodable) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         try encoder.encode(report).write(to: output)
         log("结果已写入 \(output.path)")
+    }
+
+    private func logCadence(_ cadence: PreviewCadenceReport) {
+        let gaps = cadence.publicationGaps.map { String(format: "%.3f", $0) }.joined(separator: " / ")
+        log("20～25 秒窗口内模型返回 \(cadence.modelCompletions) 次，控制器文字更新 \(cadence.publicationCount) 次")
+        log("含窗口首尾的控制器文字更新间隔：\(gaps) 秒")
+    }
+
+    private func recognizeSentences(_ items: [Corpus.Item]) async throws -> [String: String] {
+        var recognized: [String: String] = [:]
+        for item in items {
+            recognized[item.id] = try await recognize(samples[item.id]!.samples).text
+        }
+        return recognized
+    }
+
+    private func compareLongform(_ items: [Corpus.Item], target: Double,
+                                 byID: [String: String]) async throws -> (AccuracyResult, AccuracyResult) {
+        let audio = passageAudio(items: items)
+        let text = items.map(\.text).joined()
+        let result = try await recognize(audio, language: .chinese)
+        let label = "passage-\(Int(target))s"
+        let bySentence = items.map { byID[$0.id]! }.joined()
+        let combined = score(id: label, category: "passage", language: .chinese,
+                             vocabulary: false, reference: text, hypothesis: result.text)
+        let baseline = score(id: label, category: "passage", language: .chinese,
+                             vocabulary: false, reference: text, hypothesis: bySentence)
+        log(String(format: "整段 %.1f 秒：错误率 %.2f%%，同句逐句 %.2f%%", Double(audio.count) / 16_000,
+                   100 * combined.rate, 100 * baseline.rate))
+        return (combined, baseline)
     }
 
     // MARK: 工具

@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方向 A · 液态玻璃</title>
+<script>
+(function () {
+  var p = new URLSearchParams(location.search);
+  var t = p.get('theme');
+  if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  document.documentElement.dataset.theme = t;
+  if (p.get('part')) document.documentElement.classList.add('embed');
+})();
+</script>
+<style>
+/* ---------- 色板 ---------- */
+:root {
+  --accent: #0fa5b5;
+  --sys-accent: #0a84ff;
+  --warn: #f08c00;
+  --danger: #e5484d;
+  --ok: #1f9d55;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+:root[data-theme="light"] {
+  --page: #eceef2; --card: #ffffff;
+  --ink: #1d1d1f; --ink2: #5f6368; --ink3: #9aa0a6;
+  --glass: rgba(255,255,255,.56); --glass-hi: rgba(255,255,255,.95); --glass-edge: rgba(0,0,0,.10);
+  --hud-shadow: 0 12px 32px rgba(15,30,50,.18), 0 2px 6px rgba(15,30,50,.08);
+  --win: #f7f7f9; --side: rgba(232,234,238,.78); --group: #ffffff; --group-edge: rgba(0,0,0,.07);
+  --sep: rgba(0,0,0,.08); --ctl: rgba(0,0,0,.055); --ctl-strong: rgba(0,0,0,.12);
+  --menu: rgba(246,246,248,.80);
+  --desk: radial-gradient(120% 90% at 8% 0%, #c9e8f0 0, transparent 55%), radial-gradient(90% 80% at 100% 100%, #f4d9cb 0, transparent 60%), linear-gradient(160deg, #e3eaf4, #f0ebe5);
+  --doc: rgba(255,255,255,.78); --line: rgba(0,0,0,.09);
+  --accent-soft: rgba(15,165,181,.14);
+}
+:root[data-theme="dark"] {
+  --page: #101113; --card: #1a1b1e;
+  --ink: #f2f2f4; --ink2: #a8abb0; --ink3: #6c7076;
+  --glass: rgba(44,46,52,.52); --glass-hi: rgba(255,255,255,.16); --glass-edge: rgba(0,0,0,.55);
+  --hud-shadow: 0 14px 36px rgba(0,0,0,.55), 0 2px 6px rgba(0,0,0,.35);
+  --win: #1f2023; --side: rgba(44,46,50,.72); --group: #2a2b2f; --group-edge: rgba(255,255,255,.06);
+  --sep: rgba(255,255,255,.09); --ctl: rgba(255,255,255,.09); --ctl-strong: rgba(255,255,255,.16);
+  --menu: rgba(46,47,52,.80);
+  --desk: radial-gradient(120% 90% at 8% 0%, #12404c 0, transparent 55%), radial-gradient(90% 80% at 100% 100%, #42263a 0, transparent 60%), linear-gradient(160deg, #141a25, #1b1620);
+  --doc: rgba(32,33,37,.80); --line: rgba(255,255,255,.08);
+  --accent: #2cc3d2; --accent-soft: rgba(44,195,210,.18);
+}
+
+/* ---------- 页面框架 ---------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--page); color: var(--ink); font: 14px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 32px 24px 64px; }
+.embed .wrap { padding: 0; max-width: none; }
+.embed .page-head, .embed section > h2, .embed section > .sec-note { display: none; }
+.embed section { margin: 0; }
+.page-head { display: flex; gap: 24px; justify-content: space-between; align-items: flex-start; margin-bottom: 28px; }
+.page-head h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: -.01em; }
+.page-head .pos { font-size: 15px; margin: 0 0 10px; color: var(--ink); }
+.page-head .why { color: var(--ink2); max-width: 760px; margin: 0; }
+.theme-switch { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--ctl); flex: none; }
+.theme-switch button { border: 0; background: transparent; color: var(--ink2); font: 13px var(--font); padding: 5px 12px; border-radius: 7px; cursor: pointer; }
+.theme-switch button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+section { margin-top: 40px; }
+section > h2 { font-size: 18px; margin: 0 0 4px; }
+.sec-note { color: var(--ink2); margin: 0 0 16px; font-size: 13px; }
+
+/* ---------- 状态卡片 ---------- */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(540px, 1fr)); gap: 18px; }
+.embed .tiles { grid-template-columns: 1fr; gap: 14px; }
+.tile { border-radius: 14px; overflow: hidden; background: var(--card); border: 1px solid var(--sep); }
+.desk { position: relative; height: 172px; background: var(--desk); overflow: hidden; }
+.tile.demo .desk { height: 200px; }
+.cap { height: 60px; padding: 9px 14px; overflow: hidden; }
+.cap b { font-size: 13px; font-weight: 600; }
+.cap b em { font-style: normal; color: var(--ink3); font-weight: 500; margin-right: 6px; font-family: var(--mono); font-size: 12px; }
+.cap p { margin: 2px 0 0; font-size: 12px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 桌面上的示意窗口与程序坞 */
+.docwin { position: absolute; left: 22px; top: 16px; width: 56%; height: 116px; border-radius: 12px; background: var(--doc); box-shadow: 0 6px 18px rgba(0,0,0,.08); padding: 26px 18px 0; }
+.docwin::before { content: ""; position: absolute; left: 12px; top: 10px; width: 34px; height: 8px; border-radius: 4px; background: radial-gradient(circle at 4px 4px, #ff5f57 3.5px, transparent 4px), radial-gradient(circle at 17px 4px, #febc2e 3.5px, transparent 4px), radial-gradient(circle at 30px 4px, #28c840 3.5px, transparent 4px); }
+.docwin i { display: block; height: 7px; border-radius: 4px; background: var(--line); margin: 0 0 9px; }
+.docwin i:nth-child(2) { width: 82%; } .docwin i:nth-child(3) { width: 64%; }
+.dock { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); width: 46%; height: 18px; border-radius: 9px; background: var(--glass); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: inset 0 0 0 .5px var(--glass-edge); }
+
+/* ---------- 浮窗（玻璃胶囊） ---------- */
+.hud {
+  position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px;
+  min-height: 46px; max-width: min(500px, calc(100% - 40px));
+  padding: 7px 9px 7px 7px; border-radius: 999px;
+  background: var(--glass);
+  backdrop-filter: blur(28px) saturate(1.8); -webkit-backdrop-filter: blur(28px) saturate(1.8);
+  box-shadow: var(--hud-shadow), inset 0 0 0 .5px var(--glass-edge), inset 0 1px 0 var(--glass-hi);
+  color: var(--ink); font: 14px/1.45 var(--font); white-space: nowrap;
+  transition: border-radius .25s ease;
+}
+.hud.multi { width: min(500px, calc(100% - 40px)); border-radius: 23px; align-items: flex-end; white-space: normal; padding-top: 9px; padding-bottom: 7px; }
+.glyph { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--ctl); color: var(--ink2); }
+.glyph.listen { background: var(--accent-soft); }
+.glyph.done { background: var(--accent); color: #fff; }
+.glyph.warn { background: rgba(240,140,0,.16); color: var(--warn); }
+.glyph.mute { background: var(--ctl); color: var(--ink2); }
+.body { min-width: 0; flex: 1 1 auto; padding-right: 2px; }
+.t1 { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.t2 { font-size: 12px; color: var(--ink2); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; }
+.ph { color: var(--ink2); font-weight: 400; }
+.scroll { max-height: 2.95em; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+.scroll.over { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 1.2em); mask-image: linear-gradient(to bottom, transparent 0, #000 1.2em); }
+.aux { flex: none; display: flex; gap: 6px; align-items: center; color: var(--ink3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.multi .aux { padding-bottom: 5px; }
+kbd { font: 500 11px/1 var(--font); padding: 4px 6px; border-radius: 6px; background: var(--ctl); color: var(--ink2); box-shadow: inset 0 -1px 0 var(--ctl-strong); }
+.pill { border: 0; font: 500 12.5px/1 var(--font); padding: 8px 13px; border-radius: 999px; background: var(--ctl); color: var(--ink); cursor: pointer; display: inline-flex; gap: 5px; align-items: center; }
+.pill.primary { background: var(--accent); color: #fff; }
+.pill.icon { padding: 7px; color: var(--ink2); }
+
+/* 声波：有声音时跳动，安静时轻微呼吸 */
+.bars { display: flex; gap: 2.5px; align-items: center; height: 16px; }
+.bars i { width: 3px; height: 16px; border-radius: 2px; background: var(--accent); transform: scaleY(.3); animation: bar .9s ease-in-out infinite alternate; }
+.bars i:nth-child(1) { animation-duration: .62s; }
+.bars i:nth-child(2) { animation-duration: .81s; animation-delay: -.3s; }
+.bars i:nth-child(3) { animation-duration: .55s; animation-delay: -.1s; }
+.bars i:nth-child(4) { animation-duration: .74s; animation-delay: -.45s; }
+.bars i:nth-child(5) { animation-duration: .68s; animation-delay: -.2s; }
+@keyframes bar { 0% { transform: scaleY(.22); } 100% { transform: scaleY(1); } }
+.bars.quiet i { animation: barq 1.8s ease-in-out infinite; opacity: .75; }
+.bars.quiet i:nth-child(2) { animation-delay: .15s; } .bars.quiet i:nth-child(3) { animation-delay: .3s; } .bars.quiet i:nth-child(4) { animation-delay: .45s; } .bars.quiet i:nth-child(5) { animation-delay: .6s; }
+@keyframes barq { 0%, 100% { transform: scaleY(.16); } 50% { transform: scaleY(.34); } }
+.spin { animation: spin .85s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.recdot { animation: rec 1.4s ease-in-out infinite; }
+@keyframes rec { 50% { opacity: .35; } }
+.shimmer { background: linear-gradient(100deg, var(--ink2) 0%, var(--ink2) 38%, var(--accent) 50%, var(--ink2) 62%, var(--ink2) 100%); background-size: 260% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shim 1.5s linear infinite; }
+@keyframes shim { from { background-position: 130% 0; } to { background-position: -30% 0; } }
+.pop { animation: pop .35s cubic-bezier(.2,1.4,.4,1); }
+@keyframes pop { from { transform: scale(.6); opacity: 0; } }
+
+/* ---------- 菜单栏 ---------- */
+.mb-stage { position: relative; height: 420px; border-radius: 14px; overflow: hidden; background: var(--desk); border: 1px solid var(--sep); }
+.menubar { position: absolute; inset: 0 0 auto 0; height: 28px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; font-size: 13px; background: var(--glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+.menubar .left { display: flex; gap: 18px; color: var(--ink); } .menubar .left b { font-weight: 600; }
+.menubar .right { display: flex; gap: 6px; align-items: center; color: var(--ink); }
+.mbi { height: 22px; min-width: 28px; padding: 0 6px; border-radius: 6px; display: grid; place-items: center; }
+.mbi.on { background: var(--ctl-strong); }
+.mbi svg { display: block; }
+.menu { position: absolute; top: 32px; right: 10px; width: 240px; padding: 5px; border-radius: 12px; background: var(--menu); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6); box-shadow: 0 12px 34px rgba(0,0,0,.22), inset 0 0 0 .5px var(--glass-edge), inset 0 1px 0 var(--glass-hi); font-size: 13px; }
+.mi { height: 24px; padding: 0 10px 0 24px; border-radius: 7px; display: flex; align-items: center; justify-content: space-between; position: relative; white-space: nowrap; }
+.mi .sc { color: var(--ink3); font-size: 12.5px; }
+.mi.hl { background: var(--sys-accent); color: #fff; } .mi.hl .sc { color: rgba(255,255,255,.8); }
+.mi .chk { position: absolute; left: 8px; font-size: 12px; }
+.mi.status { color: var(--ink2); font-size: 12px; padding-left: 10px; gap: 7px; justify-content: flex-start; }
+.mi.dim { color: var(--ink3); }
+.msep { height: 1px; background: var(--sep); margin: 5px 10px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.icon-states { display: flex; gap: 22px; position: absolute; left: 22px; bottom: 22px; }
+.icon-state { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--ink2); }
+.icon-state .mbbox { height: 28px; padding: 0 10px; display: grid; place-items: center; border-radius: 8px; background: var(--glass); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: inset 0 0 0 .5px var(--glass-edge); color: var(--ink); }
+.recpill { display: flex; align-items: center; gap: 2px; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--ink); }
+.recpill .bars { height: 10px; } .recpill .bars i { width: 2px; height: 10px; background: var(--page); }
+
+/* ---------- 窗口通用 ---------- */
+.stage { padding: 28px; border-radius: 14px; background: var(--desk); border: 1px solid var(--sep); display: flex; justify-content: center; }
+.embed .stage { border-radius: 0; border: 0; padding: 20px; }
+.window { background: var(--win); border-radius: 22px; box-shadow: 0 22px 60px rgba(0,0,0,.25), 0 0 0 .5px var(--glass-edge); overflow: hidden; color: var(--ink); font-size: 13px; }
+.lights { display: flex; gap: 8px; } .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+
+/* ---------- 设置窗口 ---------- */
+.settings { width: 720px; height: 560px; display: flex; padding: 8px; gap: 0; }
+.side { width: 200px; flex: none; border-radius: 16px; background: var(--side); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); padding: 12px 10px; box-shadow: inset 0 0 0 .5px var(--group-edge); }
+.side .search { margin: 14px 0 10px; height: 28px; border-radius: 8px; background: var(--ctl); color: var(--ink3); padding: 0 10px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav a { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 8px; color: var(--ink); text-decoration: none; }
+.nav a.on { background: var(--ctl-strong); font-weight: 500; }
+.nav .ti { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: #fff; flex: none; }
+.content { flex: 1; overflow: hidden; padding: 14px 22px 0 26px; }
+.content h1 { font-size: 17px; margin: 4px 0 16px; font-weight: 600; }
+.ghead { font-size: 12px; color: var(--ink2); margin: 16px 4px 6px; font-weight: 500; }
+.group { background: var(--group); border-radius: 12px; box-shadow: inset 0 0 0 .5px var(--group-edge), 0 .5px 1px rgba(0,0,0,.04); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 14px; min-height: 42px; }
+.row + .row { border-top: 1px solid var(--sep); }
+.row .lab { min-width: 0; } .row .lab small { display: block; color: var(--ink2); font-size: 11.5px; }
+.radio { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--ctl-strong); background: var(--group); flex: none; }
+.radio.on { background: var(--sys-accent); box-shadow: none; display: grid; place-items: center; }
+.radio.on::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #fff; }
+.rl { display: flex; gap: 10px; align-items: flex-start; } .rl .radio { margin-top: 2px; }
+.badge { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: rgba(31,157,85,.14); color: var(--ok); white-space: nowrap; }
+.btn { font: 13px var(--font); padding: 4px 12px; border-radius: 999px; border: 0; background: var(--ctl-strong); color: var(--ink); white-space: nowrap; }
+.btn.primary { background: var(--sys-accent); color: #fff; }
+.seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--ctl); }
+.seg span { padding: 3px 10px; border-radius: 6px; font-size: 12.5px; color: var(--ink2); white-space: nowrap; }
+.seg span.on { background: var(--group); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+.keyrec { display: inline-flex; gap: 4px; align-items: center; padding: 3px 4px 3px 6px; border-radius: 8px; background: var(--ctl); }
+.keyrec kbd { background: var(--group); box-shadow: 0 .5px 1px rgba(0,0,0,.2); color: var(--ink); font-size: 12px; padding: 3px 7px; }
+.keyrec .x { width: 16px; height: 16px; border-radius: 50%; background: var(--ctl-strong); display: grid; place-items: center; color: var(--ink2); margin-left: 2px; }
+.popup { display: inline-flex; gap: 8px; align-items: center; padding: 3px 6px 3px 10px; border-radius: 7px; background: var(--group); box-shadow: 0 0 0 .5px var(--ctl-strong), 0 1px 1.5px rgba(0,0,0,.1); white-space: nowrap; }
+.popup .chev { width: 16px; height: 16px; border-radius: 4px; background: var(--sys-accent); color: #fff; display: grid; place-items: center; font-size: 9px; }
+.meter { display: flex; gap: 2px; } .meter i { width: 5px; height: 12px; border-radius: 1.5px; background: var(--ctl-strong); }
+.meter i.lv { background: var(--ok); animation: lv 1.1s steps(1) infinite; }
+@keyframes lv { 30% { opacity: .2; } 60% { opacity: 1; } }
+.fine { color: var(--ink3); font-size: 11.5px; margin: 10px 4px 0; }
+
+/* ---------- 首次引导 ---------- */
+.onboard { width: 560px; padding: 18px 22px 22px; }
+.onboard .lights { margin-bottom: 18px; }
+.ob-head { text-align: center; padding: 6px 20px 18px; }
+.appicon { width: 64px; height: 64px; border-radius: 15px; margin: 0 auto 14px; display: grid; place-items: center; background: linear-gradient(160deg, #2cc3d2, #0b7f8c); box-shadow: 0 6px 16px rgba(15,165,181,.35), inset 0 1px 0 rgba(255,255,255,.4); }
+.appicon .bars i { background: #fff; }
+.ob-head h2 { font-size: 20px; margin: 0 0 6px; }
+.ob-head p { margin: 0; color: var(--ink2); }
+.steps .row { min-height: 60px; }
+.step-ic { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex: none; color: #fff; }
+.stepl { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.prog { width: 110px; height: 5px; border-radius: 3px; background: var(--ctl-strong); overflow: hidden; } .prog i { display: block; height: 100%; width: 48%; background: var(--accent); border-radius: 3px; }
+.ob-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; color: var(--ink2); font-size: 12.5px; }
+.ob-foot .acts { display: flex; gap: 8px; }
+.btn.lg { padding: 6px 18px; font-size: 13px; }
+.btn.disabled { opacity: .45; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="page-head">
+    <div>
+      <h1>方向 A · 液态玻璃</h1>
+      <p class="pos"><b>定位：</b>像系统自带的听写，存在感最低的原生工具。</p>
+      <p class="why">浮窗是贴在程序坞上方的玻璃胶囊，材质、圆角和控件都跟随 macOS 26 的 Liquid Glass。状态只靠左侧一个圆形符号区分：灰色进度环是模型加载中，青色声波是正在听，旋转的弧是在处理，实心对勾是完成。文字超过一行时胶囊长成两行的圆角块，再长就只留最后两行。全部可以用系统材质和标准控件做出来，实现风险最小。</p>
+    </div>
+    <div class="theme-switch" role="group" aria-label="外观">
+      <button data-set-theme="light">浅色</button><button data-set-theme="dark">深色</button>
+    </div>
+  </header>
+
+  <section data-part="hud">
+    <h2>浮窗</h2>
+    <p class="sec-note">位置：当前屏幕底部、程序坞上方居中。不抢焦点，不接收键盘；只有出错时的按钮可以点。</p>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <section data-part="menu">
+    <h2>菜单栏图标与下拉菜单</h2>
+    <p class="sec-note">标准系统菜单（NSMenu），二级菜单选引擎和麦克风。图标是单色模板图，录音中变成实心胶囊。</p>
+    <div class="mb-stage">
+      <div class="menubar">
+        <div class="left"><b>访达</b><span>文件</span><span>编辑</span><span>显示</span><span>窗口</span></div>
+        <div class="right">
+          <span class="mbi on" id="mb-main"></span>
+          <span class="mbi" id="mb-wifi"></span>
+          <span class="mbi" id="mb-batt"></span>
+          <span style="padding:0 4px">周四 14:32</span>
+        </div>
+      </div>
+      <div class="menu" id="menu-main">
+        <div class="mi status"><span class="dot" style="background:var(--ok)"></span>就绪 · 千问 1.7B（8-bit）</div>
+        <div class="msep"></div>
+        <div class="mi">开始听写<span class="sc">⌥ Space</span></div>
+        <div class="mi">复制上一次结果</div>
+        <div class="msep"></div>
+        <div class="mi">识别引擎<span class="sc">›</span></div>
+        <div class="mi hl">麦克风<span class="sc">›</span></div>
+        <div class="msep"></div>
+        <div class="mi">设置…<span class="sc">⌘ ,</span></div>
+        <div class="mi">退出 Cyano<span class="sc">⌘ Q</span></div>
+      </div>
+      <div class="menu" style="top:150px; right:246px; width:240px" id="menu-sub">
+        <div class="mi"><span class="chk">✓</span>系统默认（MacBook Pro 麦克风）</div>
+        <div class="mi">AirPods Pro</div>
+        <div class="mi">USB Audio Device</div>
+      </div>
+      <div class="icon-states">
+        <div class="icon-state"><div class="mbbox" id="is-idle"></div>空闲</div>
+        <div class="icon-state"><div class="mbbox" id="is-load"></div>模型加载中</div>
+        <div class="icon-state"><div class="mbbox" id="is-rec"></div>录音中</div>
+        <div class="icon-state"><div class="mbbox" id="is-err"></div>需要处理</div>
+      </div>
+    </div>
+  </section>
+
+  <section data-part="settings">
+    <h2>设置窗口 · 识别与输入</h2>
+    <p class="sec-note">系统设置式的侧栏加分组表单。这一页放识别引擎、快捷键、麦克风。</p>
+    <div class="stage">
+      <div class="window settings">
+        <aside class="side">
+          <div class="lights"><i></i><i></i><i></i></div>
+          <div class="search" id="search-ic">搜索</div>
+          <nav class="nav" id="nav"></nav>
+        </aside>
+        <main class="content">
+          <h1>识别与输入</h1>
+          <div class="ghead">识别引擎</div>
+          <div class="group">
+            <div class="row"><div class="rl"><span class="radio on"></span><div class="lab">标准 · 千问 1.7B（8-bit）<small>准确度最高，约 2.3 GB</small></div></div><span class="badge">已就绪</span></div>
+            <div class="row"><div class="rl"><span class="radio"></span><div class="lab">轻量 · 千问 0.6B（8-bit）<small>更快、更省内存，准确度略低</small></div></div><button class="btn">下载</button></div>
+          </div>
+          <div class="ghead">快捷键</div>
+          <div class="group">
+            <div class="row"><div class="lab">开始 / 结束听写</div><span class="keyrec"><kbd>⌥</kbd><kbd>Space</kbd><span class="x" id="x-ic"></span></span></div>
+            <div class="row"><div class="lab">触发方式</div><span class="seg"><span class="on">按一下开始，再按结束</span><span>按住说话</span></span></div>
+            <div class="row"><div class="lab">取消<small>文字输入完成前有效</small></div><kbd>esc</kbd></div>
+          </div>
+          <div class="ghead">麦克风</div>
+          <div class="group">
+            <div class="row"><div class="lab">输入设备</div><span class="popup">系统默认（MacBook Pro 麦克风）<span class="chev">⌃⌄</span></span></div>
+            <div class="row"><div class="lab">输入电平</div><span class="meter" id="meter"></span></div>
+          </div>
+          <p class="fine">识别全部在这台 Mac 上完成，录音和文字不会上传。</p>
+        </main>
+      </div>
+    </div>
+  </section>
+
+  <section data-part="onboarding">
+    <h2>首次使用 · 权限引导</h2>
+    <p class="sec-note">一页列出全部需要的东西，每一项就地给出状态和按钮；必需项完成前"继续"不可点。</p>
+    <div class="stage">
+      <div class="window onboard">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="ob-head">
+          <div class="appicon"><div class="bars"><i></i><i></i><i></i><i></i><i></i></div></div>
+          <h2>欢迎使用 Cyano 语音输入</h2>
+          <p>识别全部在这台 Mac 上完成，声音不会离开设备。</p>
+        </div>
+        <div class="group steps">
+          <div class="row"><div class="stepl"><span class="step-ic" style="background:#ff7a45" id="st-mic"></span><div class="lab">麦克风<small>用来听你说话</small></div></div><span class="badge">已允许</span></div>
+          <div class="row"><div class="stepl"><span class="step-ic" style="background:#5b6cff" id="st-ax"></span><div class="lab">辅助功能<small>把文字输入到当前光标处</small></div></div><button class="btn primary">打开系统设置</button></div>
+          <div class="row"><div class="stepl"><span class="step-ic" style="background:var(--accent)" id="st-model"></span><div class="lab">识别模型<small>千问 1.7B · 正在准备 1.1 / 2.3 GB</small></div></div><span class="prog"><i></i></span></div>
+        </div>
+        <div class="ob-foot">
+          <span>准备好后，按 <kbd>⌥</kbd> <kbd>Space</kbd> 开始说话</span>
+          <span class="acts"><button class="btn lg">稍后</button><button class="btn lg primary disabled">继续</button></span>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+const SHORT = '把明天下午三点的评审会改到四点';
+const LONG = '把明天下午三点的评审会改到四点，顺便通知设计组和测试组的同事，会议室换成三楼的大会议室，另外把上周的需求文档和这次的改动清单一起发到群里，让大家提前看一下。';
+
+const P = {
+  check: '<path d="M4 8.4l2.7 2.7L12 5.6"/>',
+  clip: '<rect x="4" y="3.6" width="8" height="10" rx="1.8"/><path d="M6.3 3.6V3a.8.8 0 0 1 .8-.8h1.8a.8.8 0 0 1 .8.8v.6M6.4 7.5h3.2M6.4 10h2.2"/>',
+  alert: '<path d="M8 4.3v4.4"/><circle cx="8" cy="11.4" r=".5" fill="currentColor"/>',
+  mic: '<rect x="6" y="2.4" width="4" height="7" rx="2"/><path d="M3.9 7.8a4.1 4.1 0 0 0 8.2 0M8 11.9v1.8"/>',
+  micoff: '<rect x="6" y="2.4" width="4" height="7" rx="2"/><path d="M3.9 7.8a4.1 4.1 0 0 0 8.2 0M8 11.9v1.8M2.8 2.8l10.4 10.4"/>',
+  x: '<path d="M5.2 5.2l5.6 5.6M10.8 5.2l-5.6 5.6"/>',
+  retry: '<path d="M12.4 8.2A4.4 4.4 0 1 1 11 4.9"/><path d="M11.6 2.4v2.8H8.8"/>',
+  wave: '<path d="M3 7v2M5.5 5v6M8 3v10M10.5 5.5v5M13 7v2"/>',
+  wifi: '<path d="M2.5 6.5a8 8 0 0 1 11 0M4.5 8.7a5 5 0 0 1 7 0M6.6 10.8a2 2 0 0 1 2.8 0"/><circle cx="8" cy="12.6" r=".6" fill="currentColor"/>',
+  gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M3.8 12.2l1.1-1.1M11.1 4.9l1.1-1.1"/>',
+  text: '<path d="M3.5 4h9M8 4v8.5M5.5 12.5h5"/>',
+  shield: '<path d="M8 2.2l4.6 1.7v3.6c0 3-2 5.2-4.6 6.2-2.6-1-4.6-3.2-4.6-6.2V3.9z"/>',
+  info: '<circle cx="8" cy="8" r="5.6"/><path d="M8 7.3v3.6"/><circle cx="8" cy="5.2" r=".5" fill="currentColor"/>',
+  hand: '<path d="M5.5 8V4.2a1 1 0 0 1 2 0V7.5M7.5 7V3.2a1 1 0 0 1 2 0V7.3M9.5 7.3V4.3a1 1 0 0 1 2 0v4.9c0 2.5-1.6 4.4-4 4.4-1.6 0-2.6-.8-3.5-2.1L2.7 9.3a1 1 0 0 1 1.6-1.1L5.5 9.6"/>',
+  cube: '<path d="M8 2.3l5 2.8v5.8l-5 2.8-5-2.8V5.1zM3 5.1l5 2.8 5-2.8M8 7.9v5.8"/>',
+  search: '<circle cx="7" cy="7" r="3.8"/><path d="M10 10l3 3"/>',
+  batt: '<rect x="1.8" y="5" width="11" height="6" rx="1.6"/><rect x="3.2" y="6.4" width="6.4" height="3.2" rx=".6" fill="currentColor" stroke="none"/><path d="M14.2 7v2"/>'
+};
+function ic(n, s = 16, w = 1.6) { return `<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${P[n]}</svg>`; }
+const bars = (q) => `<div class="bars${q ? ' quiet' : ''}"><i></i><i></i><i></i><i></i><i></i></div>`;
+function ring(pct) {
+  const c = 81.68, off = c * (1 - pct / 100);
+  return `<svg width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="none" stroke="var(--ctl-strong)" stroke-width="2.6"/><circle cx="16" cy="16" r="13" fill="none" stroke="var(--ink2)" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${off}" transform="rotate(-90 16 16)"/><circle class="recdot" cx="16" cy="16" r="3.6" fill="var(--danger)"/></svg>`;
+}
+const spinner = `<svg class="spin" width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="17 50"/></svg>`;
+
+/* 浮窗各状态 */
+function hud(s, o = {}) {
+  const t = o.text ?? (s === 'long' ? LONG : SHORT);
+  const time = o.time ?? '0:07';
+  const multi = t.length > 22 && ['preview', 'long', 'processing'].includes(s);
+  const cls = multi ? ' multi' : '';
+  const text = (inner) => multi ? `<div class="scroll"><div>${inner}</div></div>` : `<div class="t1">${inner}</div>`;
+  switch (s) {
+    case 'loading':
+      return `<div class="hud"><div class="glyph">${ring(o.pct ?? 62)}</div><div class="body"><div class="t1">模型加载中 ${o.pct ?? 62}%</div><div class="t2">已经在录音，就绪后自动识别</div></div><div class="aux">${time}<kbd>esc</kbd></div></div>`;
+    case 'idle':
+      return `<div class="hud"><div class="glyph listen">${bars(true)}</div><div class="body"><div class="t1 ph">请开始说话…</div></div><div class="aux">${o.time ?? '0:01'}<kbd>esc</kbd></div></div>`;
+    case 'preview': case 'long':
+      return `<div class="hud${cls}"><div class="glyph listen">${bars(false)}</div><div class="body">${text(t)}</div><div class="aux">${time}<kbd>esc</kbd></div></div>`;
+    case 'processing':
+      return `<div class="hud${cls}"><div class="glyph listen">${spinner}</div><div class="body">${text(`<span class="shimmer">${t}</span>`)}</div><div class="aux">识别中<kbd>esc</kbd></div></div>`;
+    case 'done':
+      return `<div class="hud"><div class="glyph done pop">${ic('check', 16, 2)}</div><div class="body"><div class="t1">已输入</div></div><div class="aux">${o.count ?? 15} 字</div></div>`;
+    case 'copied':
+      return `<div class="hud"><div class="glyph">${ic('clip')}</div><div class="body"><div class="t1">已复制到剪贴板</div><div class="t2">当前位置无法直接输入，请手动粘贴</div></div><div class="aux"><kbd>⌘</kbd><kbd>V</kbd></div></div>`;
+    case 'error':
+      return `<div class="hud"><div class="glyph warn">${ic('alert', 16, 2)}</div><div class="body"><div class="t1">识别没有完成</div><div class="t2">录音已保留（0:14），可直接重试</div></div><div class="aux"><button class="pill primary">${ic('retry', 13, 1.8)}重试</button><button class="pill icon" title="丢弃">${ic('x', 13, 1.8)}</button></div></div>`;
+    case 'mic':
+      return `<div class="hud"><div class="glyph mute">${ic('micoff')}</div><div class="body"><div class="t1">麦克风已断开</div><div class="t2">已保留 0:09 录音</div></div><div class="aux"><button class="pill primary">${ic('retry', 13, 1.8)}重试</button><button class="pill">换麦克风</button></div></div>`;
+  }
+}
+
+const STATES = [
+  ['loading', '模型加载中', '按下快捷键就开始录音；模型就绪后自动补送，开头不丢。'],
+  ['idle', '聆听中 · 还没说话', '声波安静地呼吸，右侧是计时和取消键提示。'],
+  ['preview', '聆听中 · 有预览', '预览只在浮窗里显示，不输入到目标应用。'],
+  ['long', '聆听中 · 预览很长', '胶囊长成两行，再长只留最后两行，上沿淡出。'],
+  ['processing', '处理中', '再按一次快捷键后立刻出现；继续收约 1 秒尾音再识别。'],
+  ['done', '输入完成', '对勾弹出，0.8 秒后整个胶囊淡出。'],
+  ['copied', '已复制到剪贴板', '文字无法直接输入时改为复制，提示手动粘贴。'],
+  ['error', '出错可重试', '录音保留，点"重试"不用重说；× 丢弃这段录音。'],
+  ['mic', '麦克风中断', '已录部分保留；可重试或换一个麦克风。']
+];
+const desk = (inner) => `<div class="docwin"><i></i><i></i><i></i></div><div class="dock"></div>${inner}`;
+
+const tiles = document.getElementById('tiles');
+tiles.innerHTML =
+  `<div class="tile demo"><div class="desk" id="demo"></div><div class="cap"><b><em>演示</em>完整一次听写</b><p>加载 → 聆听 → 边说边出预览 → 处理中 → 输入完成，循环播放。</p></div></div>` +
+  STATES.map(([id, name, note], i) => `<div class="tile"><div class="desk">${desk(hud(id))}</div><div class="cap"><b><em>${String(i + 1).padStart(2, '0')}</em>${name}</b><p>${note}</p></div></div>`).join('');
+
+function fit(root) {
+  root.querySelectorAll('.scroll').forEach(s => s.classList.toggle('over', s.firstElementChild.offsetHeight > s.clientHeight + 2));
+}
+fit(document);
+
+/* 动态演示 */
+const demo = document.getElementById('demo');
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+/* 同一状态内只换文字，保留动画节点，避免动画每次重启 */
+let cur = '';
+const KEEP = ['.glyph'];
+const show = (s, o) => {
+  const tmp = document.createElement('div'); tmp.innerHTML = hud(s, o);
+  const nh = tmp.firstElementChild, oh = demo.querySelector('.hud');
+  if (oh && s === cur && s === 'preview') {
+    KEEP.forEach(sel => { const a = oh.querySelector(sel), b = nh.querySelector(sel); if (a && b) b.replaceWith(a); });
+    oh.replaceWith(nh);
+  } else { demo.innerHTML = desk(''); demo.appendChild(nh); }
+  cur = s; fit(demo); 
+};
+async function loop() {
+  const full = '把明天下午三点的评审会改到四点，顺便通知设计组和测试组的同事，会议室换成三楼的大会议室。';
+  for (;;) {
+    for (let p = 20; p <= 100; p += 8) { show('loading', { pct: p, time: '0:0' + Math.floor(p / 40) }); await sleep(120); }
+    show('idle', { time: '0:02' }); await sleep(1300);
+    for (let i = 1; i <= full.length; i++) { show('preview', { text: full.slice(0, i), time: '0:0' + (3 + Math.floor(i / 12)) }); await sleep(85); }
+    await sleep(500);
+    show('processing', { text: full }); await sleep(1900);
+    show('done', { count: full.length }); await sleep(1100);
+    demo.innerHTML = desk(''); cur = ''; await sleep(900);
+  }
+}
+loop();
+
+/* 菜单栏 */
+document.getElementById('mb-main').innerHTML = ic('wave', 16, 1.7);
+document.getElementById('mb-wifi').innerHTML = ic('wifi', 16, 1.5);
+document.getElementById('mb-batt').innerHTML = ic('batt', 18, 1.3);
+document.getElementById('is-idle').innerHTML = ic('wave', 16, 1.7);
+document.getElementById('is-load').innerHTML = `<span style="opacity:.4">${ic('wave', 16, 1.7)}</span>`;
+document.getElementById('is-rec').innerHTML = `<span class="recpill">${bars(false)}</span>`;
+document.getElementById('is-err').innerHTML = `<span style="position:relative">${ic('wave', 16, 1.7)}<span class="dot" style="position:absolute;right:-3px;top:-1px;width:6px;height:6px;background:var(--warn)"></span></span>`;
+
+/* 设置 */
+const NAV = [['通用', 'gear', '#8e8e93'], ['识别与输入', 'wave', 'var(--accent)', 1], ['文本处理', 'text', '#ff9f0a'], ['权限', 'shield', '#5b6cff'], ['关于', 'info', '#8e8e93']];
+document.getElementById('nav').innerHTML = NAV.map(([n, i, c, on]) => `<a class="${on ? 'on' : ''}"><span class="ti" style="background:${c}">${ic(i, 14, 1.7)}</span>${n}</a>`).join('');
+document.getElementById('search-ic').innerHTML = ic('search', 13) + '搜索';
+document.getElementById('x-ic').innerHTML = ic('x', 10, 2);
+document.getElementById('meter').innerHTML = Array.from({ length: 20 }, (_, i) => `<i class="${i < 9 ? 'lv' : ''}" style="animation-delay:${-i * .07}s"></i>`).join('');
+document.getElementById('st-mic').innerHTML = ic('mic', 16, 1.7);
+document.getElementById('st-ax').innerHTML = ic('hand', 16, 1.5);
+document.getElementById('st-model').innerHTML = ic('cube', 16, 1.6);
+
+/* 外观切换、嵌入模式、高度回报 */
+const params = new URLSearchParams(location.search);
+const part = params.get('part');
+if (part) document.querySelectorAll('[data-part]').forEach(s => { s.hidden = s.dataset.part !== part; });
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  document.querySelectorAll('[data-set-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setTheme === t)));
+}
+setTheme(document.documentElement.dataset.theme);
+document.querySelectorAll('[data-set-theme]').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.setTheme)));
+window.addEventListener('message', e => { if (e.data && (e.data.theme === 'light' || e.data.theme === 'dark')) setTheme(e.data.theme); });
+function report() { if (parent !== window) parent.postMessage({ cyanoSample: 'a', part, h: Math.ceil(document.querySelector('.wrap').getBoundingClientRect().height) }, '*'); }
+new ResizeObserver(report).observe(document.body);
+report();
+</script>
+</body>
+</html>

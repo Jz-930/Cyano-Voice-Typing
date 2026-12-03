@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方向 C · 光球</title>
+<script>
+(function () {
+  var p = new URLSearchParams(location.search);
+  var t = p.get('theme');
+  if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  document.documentElement.dataset.theme = t;
+  if (p.get('part')) document.documentElement.classList.add('embed');
+})();
+</script>
+<style>
+/* ---------- 色板：青—蓝—紫的流光 ---------- */
+:root {
+  --c1: #22d3ee; --c2: #3b82f6; --c3: #8b5cf6; --c4: #2dd4bf;
+  --grad: linear-gradient(120deg, #1fc8e3, #3b82f6 55%, #8b5cf6);
+  --conic: conic-gradient(from 0deg, #22d3ee, #3b82f6, #8b5cf6, #c084fc, #2dd4bf, #22d3ee);
+  --warm: conic-gradient(from 0deg, #fbbf24, #f97316, #ef4444, #f97316, #fbbf24);
+  --rec: #ef4444; --ok: #10b981;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+:root[data-theme="light"] {
+  --page: #f5f4fa; --card: #ffffff;
+  --ink: #1d1b29; --ink2: #6a6780; --ink3: #a5a2b8;
+  --surf: rgba(255,255,255,.80); --edge: rgba(70,60,140,.10);
+  --shadow: 0 14px 36px rgba(70,60,160,.16), 0 2px 6px rgba(70,60,160,.08);
+  --ctl: rgba(70,60,140,.07); --ctl2: rgba(70,60,140,.12);
+  --paper: #ffffff; --deskbg: linear-gradient(180deg, #eeedf6, #e7e9f4); --line: rgba(40,30,90,.08);
+  --win: #f7f6fc; --tint: rgba(139,92,246,.07);
+}
+:root[data-theme="dark"] {
+  --page: #100f17; --card: #18171f;
+  --ink: #f1eff9; --ink2: #a3a0b8; --ink3: #6b6882;
+  --surf: rgba(36,34,50,.80); --edge: rgba(255,255,255,.08);
+  --shadow: 0 16px 40px rgba(0,0,0,.55), 0 2px 6px rgba(0,0,0,.3);
+  --ctl: rgba(255,255,255,.07); --ctl2: rgba(255,255,255,.12);
+  --paper: #1c1b25; --deskbg: linear-gradient(180deg, #15141d, #121119); --line: rgba(255,255,255,.07);
+  --win: #1b1a24; --tint: rgba(139,92,246,.12);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--page); color: var(--ink); font: 14px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 32px 24px 64px; }
+.embed .wrap { padding: 0; max-width: none; }
+.embed .page-head, .embed section > h2, .embed section > .sec-note { display: none; }
+.embed section { margin: 0; }
+.page-head { display: flex; gap: 24px; justify-content: space-between; align-items: flex-start; margin-bottom: 28px; }
+.page-head h1 { font-size: 28px; margin: 0 0 6px; letter-spacing: -.01em; }
+.page-head h1 span { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.page-head .pos { font-size: 15px; margin: 0 0 10px; }
+.page-head .why { color: var(--ink2); max-width: 760px; margin: 0; }
+.theme-switch { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--ctl); flex: none; }
+.theme-switch button { border: 0; background: transparent; color: var(--ink2); font: 13px var(--font); padding: 5px 14px; border-radius: 999px; cursor: pointer; }
+.theme-switch button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 2px 8px rgba(70,60,160,.15); }
+section { margin-top: 40px; }
+section > h2 { font-size: 19px; margin: 0 0 4px; }
+.sec-note { color: var(--ink2); margin: 0 0 16px; font-size: 13px; }
+
+/* ---------- 状态卡片：桌面是一页文稿，浮窗跟着光标 ---------- */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(540px, 1fr)); gap: 18px; }
+.embed .tiles { grid-template-columns: 1fr; gap: 14px; }
+.tile { border-radius: 20px; overflow: hidden; background: var(--card); box-shadow: 0 0 0 1px var(--edge); }
+.desk { position: relative; height: 172px; background: var(--deskbg); overflow: hidden; }
+.tile.demo .desk { height: 200px; }
+.paper { position: absolute; left: 22px; right: 22px; top: 14px; bottom: -10px; background: var(--paper); border-radius: 12px; box-shadow: 0 0 0 1px var(--edge); padding: 16px 22px; }
+.paper i { display: block; height: 6px; border-radius: 3px; background: var(--line); margin-bottom: 9px; }
+.paper i:nth-child(2) { width: 70%; }
+.paper .typed { font-size: 13px; color: var(--ink); margin-top: -2px; display: flex; align-items: center; }
+.paper .typed::after { content: ""; width: 1.5px; height: 15px; background: var(--c2); margin-left: 1px; animation: caret 1s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
+.cap { height: 60px; padding: 9px 16px; overflow: hidden; }
+.cap b { font-size: 13px; font-weight: 600; }
+.cap b em { font-style: normal; font-weight: 600; font-size: 11px; margin-right: 8px; padding: 1px 7px; border-radius: 999px; background: var(--ctl); color: var(--ink2); }
+.cap p { margin: 2px 0 0; font-size: 12px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- 浮窗：光球 + 卡片 ---------- */
+.hud { position: absolute; left: 92px; top: 62px; display: flex; gap: 8px; align-items: flex-start; max-width: calc(100% - 120px); }
+.hud.wide { right: 28px; }
+.hud.wide .card { flex: 1; }
+.orb { position: relative; width: 40px; height: 40px; flex: none; }
+.orb::before { content: ""; position: absolute; inset: -10px; border-radius: 50%; background: radial-gradient(closest-side, rgba(59,130,246,.45), rgba(139,92,246,.18) 60%, transparent); filter: blur(4px); opacity: .9; }
+.orb .spin { position: absolute; inset: 0; }
+.orb .blob { position: absolute; inset: 0; border-radius: 50%; background: var(--conic); box-shadow: inset 0 0 10px rgba(255,255,255,.45); }
+.orb::after { content: ""; position: absolute; left: 22%; top: 14%; width: 48%; height: 34%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255,255,255,.85), transparent); pointer-events: none; }
+.orb .g { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; z-index: 1; }
+/* 在听：流动变形 */
+.orb.talk .spin { animation: rot 5s linear infinite; }
+.orb.talk .blob { animation: morph 1.7s ease-in-out infinite; }
+.orb.talk::before { animation: halo .9s ease-in-out infinite alternate; }
+/* 安静：慢呼吸 */
+.orb.quiet .spin { animation: rot 14s linear infinite; }
+.orb.quiet .blob { animation: breathe 3.2s ease-in-out infinite; }
+.orb.quiet::before { opacity: .45; }
+/* 加载：灰色 + 绕行小点 */
+.orb.load .blob { filter: grayscale(1) brightness(1.15); opacity: .55; animation: breathe 3.2s ease-in-out infinite; }
+.orb.load::before { opacity: 0; }
+.orb.load .orbit { position: absolute; inset: -5px; animation: rot 1.3s linear infinite; }
+.orb.load .orbit::after { content: ""; position: absolute; left: 50%; top: 0; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: var(--c2); box-shadow: 0 0 8px var(--c1); }
+.orb .recbadge { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; background: var(--rec); box-shadow: 0 0 0 2px var(--paper); z-index: 2; animation: blinkrec 1.2s ease-in-out infinite; }
+@keyframes blinkrec { 50% { opacity: .35; } }
+/* 处理：收缩 + 加速旋转 */
+.orb.busy .spin { animation: rot .8s linear infinite; }
+.orb.busy .blob { transform: scale(.78); animation: pulse .8s ease-in-out infinite alternate; }
+.orb.busy::before { animation: halo .5s ease-in-out infinite alternate; }
+.orb.solid .blob { animation: popin .4s cubic-bezier(.2,1.4,.4,1); }
+.orb.warm .blob { background: var(--warm); }
+.orb.warm::before { background: radial-gradient(closest-side, rgba(249,115,22,.4), transparent); }
+.orb.gray .blob { filter: grayscale(1); opacity: .6; }
+.orb.gray::before { opacity: 0; }
+@keyframes rot { to { transform: rotate(360deg); } }
+@keyframes morph {
+  0%, 100% { border-radius: 50% 50% 50% 50% / 50% 50% 50% 50%; transform: scale(1); }
+  25% { border-radius: 58% 42% 55% 45% / 45% 58% 42% 55%; transform: scale(1.08); }
+  50% { border-radius: 44% 56% 46% 54% / 56% 44% 56% 44%; transform: scale(.94); }
+  75% { border-radius: 54% 46% 40% 60% / 48% 54% 46% 52%; transform: scale(1.1); }
+}
+@keyframes breathe { 0%, 100% { transform: scale(.9); } 50% { transform: scale(1); } }
+@keyframes pulse { from { transform: scale(.72); } to { transform: scale(.84); } }
+@keyframes halo { from { transform: scale(.9); opacity: .6; } to { transform: scale(1.2); opacity: 1; } }
+@keyframes popin { from { transform: scale(.4); } }
+
+.card { display: flex; gap: 10px; align-items: flex-end; padding: 9px 12px 9px 14px; min-height: 40px; border-radius: 6px 20px 20px 20px; background: var(--surf); backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5); box-shadow: var(--shadow), 0 0 0 1px var(--edge); color: var(--ink); font-size: 14.5px; line-height: 1.45; min-width: 0; }
+.card .body { min-width: 0; flex: 1 1 auto; }
+.card .t1 { font-weight: 600; }
+.card .t2 { font-size: 12px; color: var(--ink2); }
+.card .ph { color: var(--ink2); }
+.clip3 { max-height: 4.4em; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+.clip3.over { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 1.6em); mask-image: linear-gradient(to bottom, transparent 0, #000 1.6em); }
+.card .aux { flex: none; display: flex; gap: 6px; align-items: center; font-size: 11.5px; color: var(--ink3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+kbd { font: 600 10.5px/1 var(--font); padding: 3px 6px; border-radius: 6px; background: var(--ctl); color: var(--ink2); }
+.flow { background: linear-gradient(90deg, var(--ink2) 0%, var(--ink2) 35%, var(--c2) 45%, var(--c3) 55%, var(--ink2) 65%, var(--ink2) 100%); background-size: 260% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: flow 1.4s linear infinite; }
+@keyframes flow { from { background-position: 130% 0; } to { background-position: -30% 0; } }
+.gbtn { border: 0; font: 600 12.5px/1 var(--font); padding: 8px 14px; border-radius: 999px; background: var(--grad); color: #fff; cursor: pointer; white-space: nowrap; box-shadow: 0 4px 12px rgba(59,130,246,.3); }
+.gbtn.ghost { background: var(--ctl); color: var(--ink); box-shadow: none; }
+.card .acts { display: flex; gap: 6px; margin-top: 8px; }
+
+/* ---------- 菜单栏 ---------- */
+.mb-stage { position: relative; height: 470px; border-radius: 20px; overflow: hidden; background: var(--deskbg); box-shadow: 0 0 0 1px var(--edge); }
+.menubar { position: absolute; inset: 0 0 auto 0; height: 28px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; font-size: 13px; background: var(--surf); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+.menubar .left { display: flex; gap: 16px; } .menubar .left b { font-weight: 600; }
+.menubar .right { display: flex; gap: 8px; align-items: center; }
+.mbi { height: 22px; min-width: 26px; padding: 0 5px; border-radius: 6px; display: grid; place-items: center; }
+.mbi.on { background: var(--ctl2); }
+.mini { width: 14px; height: 14px; border-radius: 50%; border: 1.6px solid currentColor; display: inline-block; }
+.mini.fill { border: 0; background: var(--conic); box-shadow: 0 0 6px rgba(59,130,246,.7); animation: rot 3s linear infinite; }
+.mini.dash { border-style: dashed; animation: rot 2.4s linear infinite; opacity: .7; }
+.pop { position: absolute; top: 38px; right: 70px; width: 300px; padding: 14px; border-radius: 20px; background: var(--surf); backdrop-filter: blur(30px) saturate(1.5); -webkit-backdrop-filter: blur(30px) saturate(1.5); box-shadow: var(--shadow), 0 0 0 1px var(--edge); }
+.pop::before { content: ""; position: absolute; top: -6px; right: 60px; width: 12px; height: 12px; transform: rotate(45deg); background: var(--surf); box-shadow: -1px -1px 0 var(--edge); }
+.pop-head { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+.pop-head .orb { width: 34px; height: 34px; }
+.pop-head b { display: block; font-size: 14px; } .pop-head small { color: var(--ink2); font-size: 12px; }
+.bigbtn { display: flex; justify-content: space-between; align-items: center; width: 100%; border: 0; padding: 11px 14px; border-radius: 14px; background: var(--grad); color: #fff; font: 600 14px var(--font); box-shadow: 0 6px 16px rgba(59,130,246,.3); }
+.bigbtn kbd { background: rgba(255,255,255,.22); color: #fff; }
+.prow { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 13px; gap: 10px; }
+.prow .l { color: var(--ink2); white-space: nowrap; }
+.segp { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--ctl); }
+.segp span { padding: 4px 12px; border-radius: 999px; font-size: 12.5px; color: var(--ink2); white-space: nowrap; }
+.segp span.on { background: var(--card); color: var(--ink); box-shadow: 0 2px 6px rgba(70,60,160,.15); }
+.selp { padding: 5px 12px; border-radius: 999px; background: var(--ctl); font-size: 12.5px; white-space: nowrap; }
+.selp::after { content: "  ⌄"; color: var(--ink2); }
+.pfoot { display: flex; justify-content: space-between; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--edge); font-size: 12.5px; color: var(--ink2); }
+.pfoot span { display: inline-flex; gap: 5px; align-items: center; }
+.icon-states { display: flex; gap: 22px; position: absolute; left: 22px; bottom: 22px; }
+.icon-state { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--ink2); }
+.icon-state .mbbox { height: 28px; padding: 0 12px; display: grid; place-items: center; border-radius: 999px; background: var(--surf); box-shadow: 0 0 0 1px var(--edge); color: var(--ink); }
+
+/* ---------- 窗口通用 ---------- */
+.stage { padding: 28px; border-radius: 20px; background: var(--deskbg); box-shadow: 0 0 0 1px var(--edge); display: flex; justify-content: center; }
+.embed .stage { border-radius: 0; box-shadow: none; padding: 20px; }
+.window { background: var(--win); border-radius: 26px; box-shadow: 0 24px 64px rgba(40,30,100,.25), 0 0 0 1px var(--edge); overflow: hidden; color: var(--ink); font-size: 13px; }
+.lights { display: flex; gap: 8px; } .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+
+/* ---------- 设置 ---------- */
+.settings { width: 720px; padding: 16px 20px 22px; background: radial-gradient(80% 60% at 100% 0%, var(--tint), transparent), var(--win); }
+.stop { display: grid; grid-template-columns: 80px 1fr 80px; align-items: center; margin-bottom: 18px; }
+.stop .segp { justify-self: center; }
+.scard { background: var(--card); border-radius: 18px; padding: 14px 16px; box-shadow: 0 0 0 1px var(--edge), 0 2px 8px rgba(70,60,160,.05); }
+.scard + .scard { margin-top: 12px; }
+.scard h3 { margin: 0 0 10px; font-size: 13px; color: var(--ink2); font-weight: 600; }
+.engines { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.eng { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 14px; background: var(--ctl); position: relative; }
+.eng.on { background: var(--card); box-shadow: 0 0 0 2px var(--c2), 0 6px 16px rgba(59,130,246,.18); }
+.eng b { display: block; font-size: 14px; } .eng small { display: block; color: var(--ink2); font-size: 12px; }
+.eng .st { position: absolute; right: 12px; top: 12px; font-size: 11.5px; }
+.okc { color: var(--ok); font-weight: 600; }
+.lnk { color: var(--c2); font-weight: 600; }
+.keyrow { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.caps { display: flex; gap: 6px; align-items: center; }
+.cap3d { min-width: 40px; height: 40px; padding: 0 12px; border-radius: 10px; display: grid; place-items: center; font: 600 15px var(--font); background: var(--card); box-shadow: 0 0 0 1px var(--edge), 0 3px 0 var(--ctl2), 0 4px 10px rgba(70,60,160,.12); }
+.hint { color: var(--ink3); font-size: 12px; margin-top: 8px; }
+.microw { display: flex; align-items: center; gap: 14px; }
+.microw .orb { width: 30px; height: 30px; }
+.microw .t { flex: 1; } .microw .t small { display: block; color: var(--ink2); font-size: 12px; }
+
+/* ---------- 首次引导 ---------- */
+.onboard { width: 620px; padding: 16px 24px 24px; background: radial-gradient(70% 50% at 50% 0%, var(--tint), transparent), var(--win); }
+.ob-hero { text-align: center; padding: 10px 0 20px; }
+.ob-hero .orb { width: 88px; height: 88px; margin: 6px auto 20px; }
+.ob-hero .orb::before { inset: -24px; filter: blur(10px); }
+.ob-hero h2 { font-size: 24px; margin: 0 0 6px; }
+.ob-hero p { margin: 0; color: var(--ink2); }
+.ob-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.ob-card { background: var(--card); border-radius: 18px; padding: 14px; box-shadow: 0 0 0 1px var(--edge); display: flex; flex-direction: column; gap: 6px; min-height: 150px; }
+.ob-card.cur { box-shadow: 0 0 0 2px var(--c2), 0 10px 24px rgba(59,130,246,.2); transform: translateY(-3px); }
+.ob-card .ci { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: #fff; }
+.ob-card b { font-size: 14px; } .ob-card p { margin: 0; color: var(--ink2); font-size: 12px; flex: 1; }
+.ob-card .foot { font-size: 12px; }
+.ring { display: flex; gap: 8px; align-items: center; color: var(--ink2); font-size: 12px; }
+.pager { display: flex; justify-content: center; gap: 6px; margin: 18px 0 0; }
+.pager i { width: 6px; height: 6px; border-radius: 3px; background: var(--ctl2); } .pager i.on { width: 18px; background: var(--c2); }
+.ob-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; color: var(--ink2); font-size: 12.5px; }
+.ob-foot .acts { display: flex; gap: 8px; }
+.gbtn.dis { opacity: .4; box-shadow: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="page-head">
+    <div>
+      <h1>方向 C · <span>光球</span></h1>
+      <p class="pos"><b>定位：</b>有生命感的伙伴，跟着你的文字光标走。</p>
+      <p class="why">一颗会随声音变形的渐变光球加一张圆角卡片，出现在正在输入的光标下方，视线不用离开正在写的地方。状态主要靠光球本身表达：灰色加绕行小点是模型加载中，流动变形是在听，收缩加速旋转是在处理，变成暖色是出错。卡片最多三行，再长上沿淡出。辨识度和品牌感最强；代价是动效要调校，光标位置有的应用拿不到，需要退回到鼠标附近或屏幕下方。</p>
+    </div>
+    <div class="theme-switch" role="group" aria-label="外观">
+      <button data-set-theme="light">浅色</button><button data-set-theme="dark">深色</button>
+    </div>
+  </header>
+
+  <section data-part="hud">
+    <h2>浮窗</h2>
+    <p class="sec-note">位置：文字光标下方；拿不到光标位置时放在鼠标附近。不抢焦点，不接收键盘；只有出错时的按钮可以点。</p>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <section data-part="menu">
+    <h2>菜单栏图标与弹出面板</h2>
+    <p class="sec-note">点击图标弹出自绘面板（不是系统菜单）：大按钮开始听写，引擎和麦克风就地切换。图标是一个小圆环，录音时变成会转的彩色光点。</p>
+    <div class="mb-stage">
+      <div class="menubar">
+        <div class="left"><b>访达</b><span>文件</span><span>编辑</span><span>显示</span></div>
+        <div class="right">
+          <span class="mbi on"><span class="mini"></span></span>
+          <span class="mbi" id="mb-wifi"></span>
+          <span style="padding:0 4px">周四 14:32</span>
+        </div>
+      </div>
+      <div class="pop">
+        <div class="pop-head"><div class="orb quiet" id="pop-orb"></div><div><b>准备好了</b><small>千问 1.7B · 在本机识别</small></div></div>
+        <button class="bigbtn">开始听写<kbd>⌥ Space</kbd></button>
+        <div class="prow"><span class="l">识别引擎</span><span class="segp"><span class="on">标准</span><span>轻量</span></span></div>
+        <div class="prow"><span class="l">麦克风</span><span class="selp">MacBook Pro 麦克风</span></div>
+        <div class="prow"><span class="l">上一次结果</span><span class="lnk">复制</span></div>
+        <div class="pfoot"><span id="pf-set">设置…</span><span>退出</span></div>
+      </div>
+      <div class="icon-states">
+        <div class="icon-state"><div class="mbbox"><span class="mini"></span></div>空闲</div>
+        <div class="icon-state"><div class="mbbox"><span class="mini dash"></span></div>模型加载中</div>
+        <div class="icon-state"><div class="mbbox"><span class="mini fill"></span></div>录音中</div>
+        <div class="icon-state"><div class="mbbox"><span style="position:relative;display:inline-block"><span class="mini"></span><span style="position:absolute;right:-3px;top:-2px;width:6px;height:6px;border-radius:50%;background:#f97316"></span></span></div>需要处理</div>
+      </div>
+    </div>
+  </section>
+
+  <section data-part="settings">
+    <h2>设置窗口 · 输入</h2>
+    <p class="sec-note">顶部胶囊分页，内容是几张圆角卡片；引擎用两张大卡二选一，快捷键用立体键帽。</p>
+    <div class="stage">
+      <div class="window settings">
+        <div class="stop"><div class="lights"><i></i><i></i><i></i></div><span class="segp"><span class="on">输入</span><span>文本处理</span><span>权限</span><span>关于</span></span><div></div></div>
+        <div class="scard">
+          <h3>识别引擎</h3>
+          <div class="engines">
+            <div class="eng on"><div class="orb talk" style="width:34px;height:34px" id="eng1"></div><div><b>标准</b><small>千问 1.7B · 更准</small><small>2.3 GB</small></div><span class="st okc">已就绪</span></div>
+            <div class="eng"><div class="orb quiet" style="width:22px;height:22px;margin:0 6px" id="eng2"></div><div><b>轻量</b><small>千问 0.6B · 更快</small><small>未下载</small></div><span class="st lnk">下载</span></div>
+          </div>
+        </div>
+        <div class="scard">
+          <h3>快捷键</h3>
+          <div class="keyrow"><span class="caps"><span class="cap3d">⌥</span><span style="color:var(--ink3)">+</span><span class="cap3d">Space</span></span><span class="segp"><span class="on">按一下开始，再按结束</span><span>按住说话</span></span></div>
+          <div class="hint">文字输入完成前，按 Esc 随时取消。</div>
+        </div>
+        <div class="scard">
+          <h3>麦克风</h3>
+          <div class="microw"><div class="orb talk" id="micorb"></div><div class="t">MacBook Pro 麦克风<small>系统默认 · 电平正常</small></div><span class="selp">更换</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section data-part="onboarding">
+    <h2>首次使用 · 权限引导</h2>
+    <p class="sec-note">光球做主视觉，三步横排成卡片，当前一步浮起并描边。</p>
+    <div class="stage">
+      <div class="window onboard">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="ob-hero">
+          <div class="orb talk" id="hero-orb"></div>
+          <h2>说话，就能打字</h2>
+          <p>Cyano 在这台 Mac 上听写，声音不会离开设备。</p>
+        </div>
+        <div class="ob-steps">
+          <div class="ob-card"><span class="ci" style="background:var(--ok)" id="ci1"></span><b>麦克风</b><p>用来听你说话。</p><span class="foot okc">✓ 已允许</span></div>
+          <div class="ob-card cur"><span class="ci" style="background:var(--grad)" id="ci2"></span><b>辅助功能</b><p>把文字输入到你的光标处。</p><span class="foot"><button class="gbtn">去授权</button></span></div>
+          <div class="ob-card"><span class="ci" style="background:var(--ctl2);color:var(--ink2)" id="ci3"></span><b>识别模型</b><p>千问 1.7B，准备一次就好。</p><span class="foot ring" id="ring3"></span></div>
+        </div>
+        <div class="pager"><i></i><i class="on"></i><i></i></div>
+        <div class="ob-foot"><span>准备好后，按 <kbd>⌥ Space</kbd> 开始说话</span><span class="acts"><button class="gbtn ghost">稍后</button><button class="gbtn dis">继续</button></span></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+const SHORT = '把明天下午三点的评审会改到四点';
+const LONG = '把明天下午三点的评审会改到四点，顺便通知设计组和测试组的同事，会议室换成三楼的大会议室，另外把上周的需求文档和这次的改动清单一起发到群里，让大家提前看一下。';
+
+const P = {
+  check: '<path d="M4 8.4l2.7 2.7L12 5.6"/>',
+  clip: '<rect x="4" y="3.6" width="8" height="10" rx="1.8"/><path d="M6.3 3.6V3a.8.8 0 0 1 .8-.8h1.8a.8.8 0 0 1 .8.8v.6"/>',
+  alert: '<path d="M8 4.3v4.4"/><circle cx="8" cy="11.4" r=".6" fill="currentColor"/>',
+  mic: '<rect x="6" y="2.4" width="4" height="7" rx="2"/><path d="M3.9 7.8a4.1 4.1 0 0 0 8.2 0M8 11.9v1.8"/>',
+  micoff: '<rect x="6" y="2.4" width="4" height="7" rx="2"/><path d="M3.9 7.8a4.1 4.1 0 0 0 8.2 0M8 11.9v1.8M2.8 2.8l10.4 10.4"/>',
+  hand: '<path d="M5.5 8V4.2a1 1 0 0 1 2 0V7.5M7.5 7V3.2a1 1 0 0 1 2 0V7.3M9.5 7.3V4.3a1 1 0 0 1 2 0v4.9c0 2.5-1.6 4.4-4 4.4-1.6 0-2.6-.8-3.5-2.1L2.7 9.3a1 1 0 0 1 1.6-1.1L5.5 9.6"/>',
+  cube: '<path d="M8 2.3l5 2.8v5.8l-5 2.8-5-2.8V5.1zM3 5.1l5 2.8 5-2.8M8 7.9v5.8"/>',
+  gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M3.8 12.2l1.1-1.1M11.1 4.9l1.1-1.1"/>',
+  wifi: '<path d="M2.5 6.5a8 8 0 0 1 11 0M4.5 8.7a5 5 0 0 1 7 0M6.6 10.8a2 2 0 0 1 2.8 0"/><circle cx="8" cy="12.6" r=".6" fill="currentColor"/>'
+};
+function ic(n, s = 16, w = 1.7) { return `<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${P[n]}</svg>`; }
+const orbInner = (extra = '') => `<div class="spin"><div class="blob"></div></div>${extra}`;
+const orb = (cls, extra = '') => `<div class="orb ${cls}">${orbInner(extra)}</div>`;
+
+/* 浮窗各状态 */
+function hud(s, o = {}) {
+  const t = o.text ?? (s === 'long' ? LONG : SHORT);
+  const time = o.time ?? '0:07';
+  const esc = '<kbd>esc</kbd>';
+  const many = t.length > 24;
+  const txt = (inner) => many ? `<div class="clip3"><div>${inner}</div></div>` : inner;
+  switch (s) {
+    case 'loading':
+      return `<div class="hud">${orb('load', '<div class="orbit"></div><i class="recbadge"></i>')}<div class="card"><div class="body"><div class="t1">正在唤醒模型 ${o.pct ?? 62}%</div><div class="t2">已经在录音，就绪后马上识别</div></div><div class="aux">${o.time ?? '0:03'} ${esc}</div></div></div>`;
+    case 'idle':
+      return `<div class="hud">${orb('quiet')}<div class="card"><div class="body ph">在听…</div><div class="aux">${o.time ?? '0:01'} ${esc}</div></div></div>`;
+    case 'preview': case 'long':
+      return `<div class="hud${many ? ' wide' : ''}">${orb('talk')}<div class="card"><div class="body">${txt(t)}</div><div class="aux">${time} ${esc}</div></div></div>`;
+    case 'processing':
+      return `<div class="hud${many ? ' wide' : ''}">${orb('busy')}<div class="card"><div class="body">${txt(`<span class="flow">${t}</span>`)}</div><div class="aux">${esc}</div></div></div>`;
+    case 'done':
+      return `<div class="hud">${orb('solid', `<div class="g">${ic('check', 18, 2.4)}</div>`)}<div class="card"><div class="body"><span class="t1">写好了</span></div><div class="aux">${o.count ?? 15} 字</div></div></div>`;
+    case 'copied':
+      return `<div class="hud">${orb('solid', `<div class="g">${ic('clip', 17, 1.9)}</div>`)}<div class="card"><div class="body"><div class="t1">放进剪贴板了</div><div class="t2">这里没法直接输入，按 ⌘V 粘贴</div></div></div></div>`;
+    case 'error':
+      return `<div class="hud">${orb('warm solid', `<div class="g">${ic('alert', 18, 2.4)}</div>`)}<div class="card"><div class="body"><div class="t1">这次没识别出来</div><div class="t2">录音还在（0:14），不用重说</div><div class="acts"><button class="gbtn">再试一次</button><button class="gbtn ghost">放弃</button></div></div></div></div>`;
+    case 'mic':
+      return `<div class="hud">${orb('gray', `<div class="g">${ic('micoff', 17, 1.9)}</div>`)}<div class="card"><div class="body"><div class="t1">麦克风断开了</div><div class="t2">已录的 0:09 还在</div><div class="acts"><button class="gbtn">再试一次</button><button class="gbtn ghost">换麦克风</button></div></div></div></div>`;
+  }
+}
+
+const STATES = [
+  ['loading', '模型加载中', '光球发灰、小点绕行；红点表示已经在录音，就绪后自动补送。'],
+  ['idle', '聆听中 · 还没说话', '光球慢慢呼吸、缓缓转动，卡片只写"在听…"。'],
+  ['preview', '聆听中 · 有预览', '光球随声音变形；预览只在卡片里显示，不输入到目标应用。'],
+  ['long', '聆听中 · 预览很长', '卡片最多三行，新字在底部，上沿淡出。'],
+  ['processing', '处理中', '再按一次后光球收缩、加速旋转，文字上流过一道光；先收约 1 秒尾音。'],
+  ['done', '输入完成', '光球变成对勾弹一下，随后连同卡片缩回消失。'],
+  ['copied', '已复制到剪贴板', '文字无法直接输入时改为复制，提示用 ⌘V 粘贴。'],
+  ['error', '出错可重试', '光球变暖色；录音保留，点"再试一次"不用重说。'],
+  ['mic', '麦克风中断', '光球发灰；已录部分保留，可重试或换麦克风。']
+];
+const desk = (inner) => `<div class="paper"><i></i><div class="typed">会议安排：</div></div>${inner}`;
+
+document.getElementById('tiles').innerHTML =
+  `<div class="tile demo"><div class="desk" id="demo"></div><div class="cap"><b><em>演示</em>完整一次听写</b><p>加载 → 聆听 → 边说边出预览 → 处理中 → 输入完成，循环播放。</p></div></div>` +
+  STATES.map(([id, name, note], i) => `<div class="tile"><div class="desk">${desk(hud(id))}</div><div class="cap"><b><em>${String(i + 1).padStart(2, '0')}</em>${name}</b><p>${note}</p></div></div>`).join('');
+
+function fit(root) {
+  root.querySelectorAll('.clip3').forEach(s => s.classList.toggle('over', s.firstElementChild.offsetHeight > s.clientHeight + 2));
+}
+fit(document);
+
+/* 动态演示：光球与卡片只在状态变化时重建，避免动画每帧重启 */
+const demo = document.getElementById('demo');
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+let cur = '';
+const show = (s, o = {}) => {
+  if (s === cur && (s === 'preview' || s === 'loading')) {
+    const tmp = document.createElement('div'); tmp.innerHTML = hud(s, o);
+    demo.querySelector('.card').replaceWith(tmp.querySelector('.card'));
+    demo.querySelector('.hud').className = tmp.firstElementChild.className;
+  } else demo.innerHTML = desk(hud(s, o));
+  cur = s; fit(demo);
+};
+async function loop() {
+  const full = '把明天下午三点的评审会改到四点，顺便通知设计组和测试组的同事，会议室换成三楼的大会议室。';
+  for (;;) {
+    for (let p = 20; p <= 100; p += 8) { show('loading', { pct: p, time: '0:0' + Math.floor(p / 40) }); await sleep(120); }
+    show('idle', { time: '0:02' }); await sleep(1300);
+    for (let i = 1; i <= full.length; i++) { show('preview', { text: full.slice(0, i), time: '0:0' + (3 + Math.floor(i / 12)) }); await sleep(85); }
+    await sleep(500);
+    show('processing', { text: full }); await sleep(1900);
+    show('done', { count: full.length }); await sleep(1100);
+    demo.innerHTML = desk(''); cur = ''; await sleep(900);
+  }
+}
+loop();
+
+/* 菜单栏、设置、引导里的光球与图标 */
+['pop-orb', 'eng1', 'eng2', 'micorb', 'hero-orb'].forEach(id => { document.getElementById(id).innerHTML = orbInner(); });
+document.getElementById('mb-wifi').innerHTML = ic('wifi', 16, 1.5);
+document.getElementById('pf-set').innerHTML = ic('gear', 14, 1.6) + '设置…';
+document.getElementById('ci1').innerHTML = ic('mic', 17);
+document.getElementById('ci2').innerHTML = ic('hand', 17, 1.5);
+document.getElementById('ci3').innerHTML = ic('cube', 17, 1.6);
+document.getElementById('ring3').innerHTML = `<svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="8.5" fill="none" stroke="var(--ctl2)" stroke-width="3"/><circle cx="11" cy="11" r="8.5" fill="none" stroke="var(--c2)" stroke-width="3" stroke-linecap="round" stroke-dasharray="53.4" stroke-dashoffset="27.8" transform="rotate(-90 11 11)"/></svg>1.1 / 2.3 GB`;
+
+/* 外观切换、嵌入模式、高度回报 */
+const params = new URLSearchParams(location.search);
+const part = params.get('part');
+if (part) document.querySelectorAll('[data-part]').forEach(s => { s.hidden = s.dataset.part !== part; });
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  document.querySelectorAll('[data-set-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setTheme === t)));
+}
+setTheme(document.documentElement.dataset.theme);
+document.querySelectorAll('[data-set-theme]').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.setTheme)));
+window.addEventListener('message', e => { if (e.data && (e.data.theme === 'light' || e.data.theme === 'dark')) setTheme(e.data.theme); });
+function report() { if (parent !== window) parent.postMessage({ cyanoSample: 'c', part, h: Math.ceil(document.querySelector('.wrap').getBoundingClientRect().height) }, '*'); }
+new ResizeObserver(report).observe(document.body);
+report();
+</script>
+</body>
+</html>

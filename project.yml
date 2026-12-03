@@ -1,0 +1,60 @@
+# Cyano Voice Typing 工程定义。用 `xcodegen generate` 生成 CyanoVoiceTyping.xcodeproj（生成物不入库）。
+# 构建、测试一律用 xcodebuild，见 Tools/system/build.sh。
+name: CyanoVoiceTyping
+
+options:
+  bundleIdPrefix: com.cyano.voicetyping
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    ARCHS: arm64
+    ONLY_ACTIVE_ARCH: YES
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+
+packages:
+  SystemKit:
+    path: Packages/SystemKit
+  # TODO(实现方): B-02 接入其余三个本地包（各线交回后取消注释，并在下面 dependencies 里加上）：
+  # VoiceCore:
+  #   path: Packages/VoiceCore
+  # VoiceEngines:
+  #   path: Packages/VoiceEngines
+  # VoiceUI:
+  #   path: Packages/VoiceUI
+
+targets:
+  CyanoVoiceTyping:
+    type: application
+    platform: macOS
+    configFiles:
+      Debug: App/Config/Debug.xcconfig
+      Release: App/Config/Release.xcconfig
+    sources:
+      - path: App/Sources
+    dependencies:
+      - package: SystemKit
+    settings:
+      base:
+        PRODUCT_NAME: CyanoVoiceTyping
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        # 菜单栏常驻，不显示 Dock 图标。
+        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Cyano Voice Typing 需要使用麦克风来听写你说的话。录音只在本机识别，不会上传。"
+        INFOPLIST_KEY_NSHumanReadableCopyright: ""
+        CODE_SIGN_ENTITLEMENTS: App/CyanoVoiceTyping.entitlements
+        # 不启用沙盒（要向其他应用输入文字），启用 Hardened Runtime。
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        SWIFT_STRICT_CONCURRENCY: complete
+    scheme:
+      testTargets: []
+      gatherCoverageData: false

@@ -1,0 +1,6 @@
+// 开发构建：Bundle ID 用 .dev 后缀，和以后的正式版分开授权、分开保存设置。
+#include "Signing.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = com.cyano.voicetyping.dev
+INFOPLIST_KEY_CFBundleDisplayName = Cyano Voice Typing Dev
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG $(inherited)

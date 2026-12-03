@@ -72,9 +72,16 @@ struct MenuContent: View {
             Button("隐藏浮窗") { model.hidePanel() }
             Button("回到锚点位置（忘掉拖动）") { model.resetPanelPosition() }
             Divider()
-            // 位置方案由界面线定，这里只验证宿主能按锚点摆放。
-            Button("锚点：程序坞上方") { model.setPanelAnchor(.aboveDock()) }
-            Button("锚点：菜单栏下方正中") { model.setPanelAnchor(.belowMenuBar()) }
+            // 拿不到光标时放屏幕底部；不提供"菜单栏下方"（D211）。
+            ForEach(PanelPositionPreference.allCases, id: \.self) { preference in
+                Toggle(preference.title, isOn: Binding(
+                    get: { model.panelPosition == preference },
+                    set: { if $0 { model.choosePanelPosition(preference) } }
+                ))
+            }
+            if let lookup = model.lastCaretLookup {
+                Text("最近一次取光标：\(lookup)")
+            }
         }
 
         Menu("调试") {
@@ -121,6 +128,15 @@ extension PermissionStatus {
         case .granted: "已授权"
         case .denied: "未授权"
         case .notDetermined: "未询问"
+        }
+    }
+}
+
+extension PanelPositionPreference {
+    var title: String {
+        switch self {
+        case .followCaret: "位置：跟随文字光标（取不到时放屏幕底部）"
+        case .bottom: "位置：固定在屏幕底部"
         }
     }
 }

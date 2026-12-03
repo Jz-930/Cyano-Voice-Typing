@@ -36,6 +36,10 @@ final class AppModel {
     private(set) var lastDebugResult: String?
     /// 各引擎的模型是否已装好（后台检查）。
     private(set) var modelInstalled: [EngineChoice: Bool] = [:]
+    /// 浮窗位置：跟随光标（默认）或固定在屏幕底部。
+    private(set) var panelPosition: PanelPositionPreference
+    /// 最近一次取光标位置的结果，调试用。
+    private(set) var lastCaretLookup: String?
 
     /// 录音会话。界面和菜单直接读它的 `phase` 等属性。
     let controller: RecordingSessionController
@@ -52,6 +56,8 @@ final class AppModel {
     @ObservationIgnored private let permissionMonitor = PermissionMonitor()
     /// 送达/取消后短暂显示结果再隐藏浮窗的定时器。
     @ObservationIgnored private var hideTask: Task<Void, Never>?
+    /// 新会话开始时正在取光标位置：取完再显示浮窗，免得先出现在旧位置再跳过去。
+    @ObservationIgnored private var placementTask: Task<Void, Never>?
     @ObservationIgnored private var observedPhase: SessionPhase = .idle
     /// 会话结束次数和最近一次结束事件，调试入口用来等一次会话跑完。
     @ObservationIgnored private var sessionEndCount = 0
@@ -67,6 +73,7 @@ final class AppModel {
 
     private enum Keys {
         static let hotkeys = "hotkey.configuration"
+        static let panelPosition = "panel.positionPreference"
     }
 
     var phase: SessionPhase { controller.phase }
@@ -86,6 +93,8 @@ final class AppModel {
         let snapshot = Permissions.snapshot()
         hotkeyConfig = saved
         permissions = snapshot
+        panelPosition = UserDefaults.standard.string(forKey: Keys.panelPosition)
+            .flatMap(PanelPositionPreference.init(rawValue:)) ?? .default
         plan = CapabilityPlan.evaluate(snapshot, hotkeys: saved)
 
         // TODO(实现方): 真实麦克风采集见 VoiceEngines 的 MicrophoneAudioSource；开始录音前按 plan.canRecord
@@ -287,6 +296,7 @@ final class AppModel {
             default: setStage(.idle)
             }
         case .recording:
+            placePanelForNewSession()
             setStage(.recording)
         case .finishing, .transcribing, .delivering:
             setStage(.processing)
@@ -330,7 +340,7 @@ final class AppModel {
             panel.hide()
             return
         }
-        panel.show()
+        if placementTask == nil { panel.show() } // 正在取光标位置时，取完再显示
         if let hideAfter {
             hideTask = Task { [weak self] in
                 try? await Task.sleep(for: hideAfter)
@@ -341,6 +351,40 @@ final class AppModel {
     }
 
     // MARK: - 浮窗
+
+    /// 换浮窗位置设置，下一次开始录音时生效。
+    func choosePanelPosition(_ preference: PanelPositionPreference) {
+        panelPosition = preference
+        UserDefaults.standard.set(preference.rawValue, forKey: Keys.panelPosition)
+        if preference == .bottom { panel.setAnchor(CaretPlacement.fallbackAnchor) }
+    }
+
+    /// 新会话开始时定下浮窗位置，录音过程中不再跟着光标移动。
+    /// 跟随光标：取一次光标矩形（最多 250 毫秒），拿到就摆在光标下方，拿不到放屏幕底部；不跟鼠标（D17）。
+    /// 固定底部：用屏幕底部锚点，保留用户拖出来的位置。
+    private func placePanelForNewSession() {
+        placementTask?.cancel()
+        placementTask = nil
+        guard panelPosition == .followCaret else {
+            panel.setAnchor(CaretPlacement.fallbackAnchor, forgetDraggedPosition: false)
+            return
+        }
+        let preference = panelPosition
+        placementTask = Task { [weak self] in
+            let started = ContinuousClock.now
+            let lookup = await CaretLocator.lookup()
+            guard let self, !Task.isCancelled else { return }
+            let screens = NSScreen.screens.map(\.frame)
+            let anchor = CaretPlacement.anchor(preference: preference, lookup: lookup, screens: screens)
+            let ms = Int((ContinuousClock.now - started) / .milliseconds(1))
+            self.lastCaretLookup = "\(lookup) → \(anchor)，\(ms) 毫秒"
+            self.log.notice("浮窗位置：取光标=\(String(describing: lookup), privacy: .public) 锚点=\(String(describing: anchor), privacy: .public) 耗时=\(ms)毫秒")
+            // 每次会话按本次光标重新定位，拖动只在本次会话内有效。
+            self.panel.setAnchor(anchor, forgetDraggedPosition: true)
+            self.placementTask = nil
+            if self.panelModel.stage != .idle { self.panel.show() }
+        }
+    }
 
     func showPanel() {
         panelModel.previewText = "浮窗占位"

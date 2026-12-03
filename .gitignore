@@ -40,3 +40,6 @@ dist/
 
 # 本机 Claude 设置
 .claude/settings.local.json
+
+# xcodegen 生成的工程（由 project.yml 生成，不入库）
+*.xcodeproj/

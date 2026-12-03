@@ -1,0 +1,105 @@
+import Foundation
+import Testing
+@testable import VoiceCore
+
+@MainActor
+struct PreviewActivityTests {
+    @Test func 无新音频和背景底噪不重算_停顿仅收尾一次_轻声短词恢复() async {
+        let source = SteppedAudioSource()
+        let engine = SimulatedSpeechEngine(loadDelay: .zero, recognitionDelay: .zero)
+        let mutingNoise: [Float] = (0..<6_400).map { $0.isMultiple(of: 2) ? 0.001 : -0.001 }
+        let controller = RecordingSessionController(
+            engine: engine, audioSource: source, delivery: RecordingDelivery(),
+            settings: RecordingSessionControllerTests.fastSettings(), continuousPreviewInterval: 1.5)
+        defer { controller.shutdown() }
+
+        controller.start()
+        await waitUntil(3, "打开合成音频流") { await source.isOpen }
+        await source.emit(Array(repeating: 0, count: 6_400))
+        await source.emit(mutingNoise)
+        await waitUntil(3, "确认已收到安静段") { controller.recordedDuration == 0.8 }
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(await engine.requests.isEmpty)
+
+        await source.emit(ScriptedAudioSource.tone(seconds: 0.1))
+        await waitUntil(1, "第一次有声音频触发预览") { await engine.requests.count == 1 }
+        try? await Task.sleep(for: .milliseconds(240))
+        #expect(await engine.requests.count == 1, "没有新音频不能重识别同一批样本")
+
+        await source.emit(mutingNoise)
+        await waitUntil(1, "停顿允许一次收尾") { await engine.requests.count == 2 }
+        await source.emit(mutingNoise)
+        try? await Task.sleep(for: .milliseconds(240))
+        #expect(await engine.requests.count == 2)
+
+        var shortWord = mutingNoise
+        let weakPulse = ScriptedAudioSource.tone(seconds: 0.035, amplitude: 0.005)
+        for index in weakPulse.indices { shortWord[30 + index] += weakPulse[index] }
+        await source.emit(Array(shortWord.prefix(1_600)))
+        await waitUntil(0.8, "轻声短词应优先恢复，绕开普通候选节奏") { await engine.requests.count == 3 }
+        #expect(await engine.requests == [.preview, .preview, .preview])
+    }
+
+    @Test func 稳定底噪只允许初始保守判定() async {
+        let source = SteppedAudioSource()
+        let engine = SimulatedSpeechEngine(loadDelay: .zero, recognitionDelay: .zero)
+        let controller = RecordingSessionController(engine: engine, audioSource: source, delivery: RecordingDelivery(),
+                                                    settings: RecordingSessionControllerTests.fastSettings())
+        defer { controller.shutdown() }
+
+        controller.start()
+        await waitUntil(3, "打开合成音频流") { await source.isOpen }
+        let noise: [Float] = (0..<1_600).map { $0.isMultiple(of: 2) ? 0.0026 : -0.0026 }
+        for _ in 0..<8 {
+            await source.emit(noise)
+            try? await Task.sleep(for: .milliseconds(45))
+        }
+        await waitUntil(1, "稳定噪声完整送达") { controller.recordedDuration == 0.8 }
+        let pending = await engine.requests.count
+        #expect(pending <= 2)
+        for _ in 0..<8 {
+            await source.emit(noise)
+            try? await Task.sleep(for: .milliseconds(45))
+        }
+        await waitUntil(1, "第二段噪声完整送达") { controller.recordedDuration == 1.6 }
+        #expect(await engine.requests.count == pending)
+    }
+
+    @Test func 模型准备期间的短词可在就绪后预览() async {
+        let source = SteppedAudioSource()
+        let engine = SimulatedSpeechEngine(loadDelay: .milliseconds(350), recognitionDelay: .zero)
+        let controller = RecordingSessionController(
+            engine: engine, audioSource: source, delivery: RecordingDelivery(),
+            settings: RecordingSessionControllerTests.fastSettings())
+        defer { controller.shutdown() }
+
+        controller.start()
+        await waitUntil(3, "打开合成音频流") { await source.isOpen }
+        await source.emit(ScriptedAudioSource.tone(seconds: 0.08, amplitude: 0.007))
+        await source.emit(Array(repeating: 0, count: 6_400))
+        await waitUntil(1, "模型准备完成后补预览") { !controller.previewText.isEmpty }
+        try? await Task.sleep(for: .milliseconds(250))
+        #expect(await engine.requests == [.preview])
+    }
+
+    @Test func 较慢候选只延长连续活动时的请求间隔() async {
+        let source = SteppedAudioSource()
+        let engine = SimulatedSpeechEngine(loadDelay: .zero, recognitionDelay: .zero)
+        let controller = RecordingSessionController(
+            engine: engine, audioSource: source, delivery: RecordingDelivery(),
+            settings: RecordingSessionControllerTests.fastSettings(), continuousPreviewInterval: 0.7)
+        defer { controller.shutdown() }
+
+        controller.start()
+        await waitUntil(3, "打开合成音频流") { await source.isOpen }
+        let tone = ScriptedAudioSource.tone(seconds: 0.25)
+        await source.emit(tone)
+        await waitUntil(1, "首个请求") { await engine.requests.count == 1 }
+        let first = ContinuousClock.now
+        await source.emit(tone)
+        try? await Task.sleep(for: .milliseconds(250))
+        #expect(await engine.requests.count == 1)
+        await waitUntil(2, "持续活动按候选节奏请求") { await engine.requests.count == 2 }
+        #expect(first.duration(to: .now) >= .milliseconds(600))
+    }
+}

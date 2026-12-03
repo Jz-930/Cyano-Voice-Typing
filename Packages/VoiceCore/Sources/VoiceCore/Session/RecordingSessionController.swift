@@ -6,7 +6,7 @@ import OSLog
 ///
 /// 行为约定（继承自旧项目，界面可以重做，行为不能丢）：
 /// - `start()` 立即开始录音；模型没就绪就在后台加载，录音先存着，就绪后补送，不丢开头。
-/// - 录音期间定时用同一个引擎重识别已录部分，更新 `previewText`；预览只显示，不送到目标应用。
+/// - 录音期间按新音频活动安排同一引擎预览已录部分，更新 `previewText`；预览只显示，不送到目标应用。
 /// - `stop()` 立刻进入 `.finishing`（界面显示"正在处理"），继续采集 `tailDuration` 秒尾音，尾音计入最终识别。
 /// - 最终文字只送达一次；送达前 `cancel()` 可取消，取消后迟到的结果不影响下一次录音（会话代次隔离）。
 /// - 识别失败、麦克风中断、送达失败时保留录音或文字，`retry()` 直接重试，不用重说。
@@ -57,6 +57,7 @@ public final class RecordingSessionController {
     @ObservationIgnored private var processor: any TextPostProcessing
     @ObservationIgnored private let fixedProcessor: Bool
     @ObservationIgnored private let retryRetention: Duration
+    @ObservationIgnored private let continuousPreviewInterval: Double?
     @ObservationIgnored private var isShutDown = false
 
     /// 会话代次。开始、取消、重试都加一，迟到的回调凭它丢弃。
@@ -67,7 +68,11 @@ public final class RecordingSessionController {
     @ObservationIgnored private var captureTask: Task<Void, Never>?
     private static let previewLog = Logger(subsystem: "com.cyano.voicetyping", category: "preview")
     @ObservationIgnored private var previewContext: PreviewTranscriptionContext?
+    @ObservationIgnored private var previewActivity: PreviewActivity?
     @ObservationIgnored private var previewTask: Task<Void, Never>?
+    @ObservationIgnored private var scheduledPreview: ContinuousClock.Instant?
+    @ObservationIgnored private var lastPreviewStart: ContinuousClock.Instant?
+    @ObservationIgnored private var previewFailures = 0
     @ObservationIgnored private var finishTask: Task<Void, Never>?
     @ObservationIgnored private var engineTask: Task<Void, Never>?
     @ObservationIgnored private var engineTransition: Task<Void, Never>?
@@ -90,9 +95,10 @@ public final class RecordingSessionController {
 
     /// - Parameters:
     ///   - postProcessor: 不传时按 `settings.textProcessing` 用默认后处理，设置变化时跟着变；传了就固定用它。
+    ///   - continuousPreviewInterval: 持续说话时的实验节奏（秒）。不传时沿用会话预览间隔。
     public init(engine: any SpeechEngine, audioSource: any AudioSource, delivery: any TextDelivering,
                 settings: VoiceSettings = .default, postProcessor: (any TextPostProcessing)? = nil,
-                retryRetention: Duration = .seconds(60)) {
+                retryRetention: Duration = .seconds(60), continuousPreviewInterval: Double? = nil) {
         self.engine = engine
         self.audioSource = audioSource
         self.delivery = delivery
@@ -100,6 +106,9 @@ public final class RecordingSessionController {
         processor = postProcessor ?? TextPostProcessor(settings: settings.textProcessing)
         fixedProcessor = postProcessor != nil
         self.retryRetention = retryRetention
+        self.continuousPreviewInterval = continuousPreviewInterval.flatMap {
+            $0.isFinite && $0 > 0 ? $0 : nil
+        }
         let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical],
                                                                queue: .global(qos: .utility))
         pressure.setEventHandler { @Sendable [weak self] in
@@ -135,7 +144,7 @@ public final class RecordingSessionController {
         captureTask = Task { await self.capture(generation: current, starting: sourceStart) }
         if activePreviewEnabled == true {
             previewContext = PreviewTranscriptionContext()
-            previewTask = Task { await self.previewLoop(generation: current) }
+            previewActivity = PreviewActivity()
         }
     }
 
@@ -143,9 +152,7 @@ public final class RecordingSessionController {
     public func stop() {
         guard phase == .recording else { return }
         phase = .finishing
-        previewTask?.cancel()
-        previewTask = nil
-        discardPreview()
+        stopPreview()
         let current = generation
         finishTask = Task { await self.finish(generation: current) }
     }
@@ -225,6 +232,7 @@ public final class RecordingSessionController {
             let after = await engine.state
             guard self.engineIsCurrent(revision) else { return }
             self.engineState = after
+            self.schedulePreview()
         }
     }
 
@@ -318,6 +326,8 @@ public final class RecordingSessionController {
                 if !isCapturingAudio { isCapturingAudio = true }
                 audioLevel = chunk.level
                 recordedDuration = SpeechAudio.duration(ofSampleCount: audio.count)
+                previewActivity?.append(chunk.samples)
+                schedulePreview()
             }
         } catch {
             guard generation == current else { return }
@@ -328,40 +338,64 @@ public final class RecordingSessionController {
         }
     }
 
-    private func previewLoop(generation current: Int) async {
-        let clock = ContinuousClock()
-        var nextUpdate = clock.now + .seconds(settings.session.previewInterval)
-        var failureCount = 0
-        while generation == current, phase == .recording {
-            try? await clock.sleep(until: nextUpdate)
-            guard !Task.isCancelled, generation == current, phase == .recording else { return }
-            nextUpdate = clock.now + .seconds(settings.session.previewInterval)
-            guard recordedDuration >= settings.session.minimumPreviewAudio, engineTransition == nil,
-                  await engine.state == .ready else { continue }
-            guard !Task.isCancelled, generation == current, phase == .recording else { return }
-            let context = previewContext
-            let request = TranscriptionRequest(samples: audio, language: settings.language,
-                                               vocabulary: settings.vocabulary, purpose: .preview, previewContext: context)
-            do {
-                let result = try await engine.transcribe(request)
-                guard !Task.isCancelled, generation == current, phase == .recording else { return }
-                guard context === previewContext else { continue }
-                previewText = processor.process(result.text)
-                failureCount = 0
-            } catch is CancellationError {
-                if Task.isCancelled || generation != current || phase != .recording { return }
-                continue
-            } catch {
-                guard !Task.isCancelled, generation == current, phase == .recording else { return }
-                guard context === previewContext else { continue }
-                failureCount += 1
-                if failureCount == 3 {
-                    Self.previewLog.notice("连续三次预览失败，会话继续录音")
-                    discardPreview()
-                    return
-                }
+    private func schedulePreview() {
+        guard let pending = previewActivity?.pending, phase == .recording,
+              engineTransition == nil, engineState == .ready, recordedDuration >= settings.session.minimumPreviewAudio else { return }
+        // 推理中保留音频活动，待它完成再合成一个最新请求。
+        guard previewTask == nil || scheduledPreview != nil else { return }
+
+        let now = ContinuousClock.now
+        let interval = pending == .speech
+            ? (continuousPreviewInterval ?? settings.session.previewInterval)
+            : settings.session.previewInterval
+        let delay = interval.isFinite && interval > 0 ? interval : SessionSettings.default.previewInterval
+        let earliest = lastPreviewStart.map { $0 + .seconds(delay) } ?? now
+        let deadline = pending == .resumed ? now : max(now, earliest)
+        if let scheduledPreview, scheduledPreview <= deadline { return }
+
+        previewTask?.cancel()
+        scheduledPreview = deadline
+        let current = generation
+        previewTask = Task { [weak self] in
+            try? await ContinuousClock().sleep(until: deadline)
+            guard !Task.isCancelled, let self, self.generation == current, self.phase == .recording else { return }
+            self.scheduledPreview = nil
+            await self.runPreview(generation: current)
+        }
+    }
+
+    private func runPreview(generation current: Int) async {
+        defer {
+            if !Task.isCancelled, generation == current, phase == .recording {
+                previewTask = nil
+                schedulePreview()
             }
         }
+        guard let context = previewContext, previewActivity?.pending != nil,
+              engineTransition == nil, engineState == .ready, recordedDuration >= settings.session.minimumPreviewAudio else { return }
+        lastPreviewStart = .now
+        previewActivity?.consumeRequest(through: audio.count)
+        let request = TranscriptionRequest(samples: audio, language: settings.language,
+                                           vocabulary: settings.vocabulary, purpose: .preview, previewContext: context)
+        do {
+            let result = try await engine.transcribe(request)
+            guard previewIsCurrent(current, context: context) else { return }
+            previewText = processor.process(result.text)
+            previewFailures = 0
+        } catch is CancellationError {
+            return
+        } catch {
+            guard previewIsCurrent(current, context: context) else { return }
+            previewFailures += 1
+            if previewFailures == 3 {
+                Self.previewLog.notice("连续三次预览失败，会话继续录音")
+                stopPreview()
+            }
+        }
+    }
+
+    private func previewIsCurrent(_ current: Int, context: PreviewTranscriptionContext) -> Bool {
+        !Task.isCancelled && generation == current && phase == .recording && previewContext === context
     }
 
     private func finish(generation current: Int) async {
@@ -528,14 +562,22 @@ public final class RecordingSessionController {
         previewContext = nil
     }
 
-    private func stopAllTasks() {
+    private func stopPreview() {
+        previewTask?.cancel()
+        previewTask = nil
+        scheduledPreview = nil
+        lastPreviewStart = nil
+        previewFailures = 0
+        previewActivity = nil
         discardPreview()
+    }
+
+    private func stopAllTasks() {
+        stopPreview()
         isCapturingAudio = false
         captureTask?.cancel()
-        previewTask?.cancel()
         finishTask?.cancel()
         captureTask = nil
-        previewTask = nil
         finishTask = nil
     }
 

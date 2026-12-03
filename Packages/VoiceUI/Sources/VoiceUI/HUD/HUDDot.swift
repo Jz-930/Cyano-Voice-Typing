@@ -23,11 +23,11 @@ struct HUDDot: View {
             case .check:
                 symbol("checkmark", weight: .bold).foregroundStyle(Palette.accent).transition(pop)
             case .clipboard:
-                symbol("list.clipboard").foregroundStyle(Palette.ink2).transition(swap)
+                symbol("list.clipboard").foregroundStyle(Palette.HUDInk.secondary).transition(swap)
             case .alert:
-                symbol("exclamationmark.circle").foregroundStyle(Palette.ink2).transition(swap)
+                symbol("exclamationmark.circle").foregroundStyle(Palette.HUDInk.secondary).transition(swap)
             case .micOff:
-                symbol("microphone.slash").foregroundStyle(Palette.ink2).transition(swap)
+                symbol("microphone.slash").foregroundStyle(Palette.HUDInk.secondary).transition(swap)
             }
         }
         .frame(width: HUDMetrics.dotDiameter, height: HUDMetrics.dotDiameter)
@@ -86,7 +86,7 @@ private struct LoadingRing: View {
             let t = context.date.timeIntervalSinceReferenceDate
             Circle()
                 .inset(by: HUDMetrics.ringLineWidth / 2)
-                .stroke(Palette.ink3, style: StrokeStyle(lineWidth: HUDMetrics.ringLineWidth, dash: [3.2, 2.56]))
+                .stroke(Palette.HUDInk.tertiary, style: StrokeStyle(lineWidth: HUDMetrics.ringLineWidth, dash: [3.2, 2.56]))
                 .frame(width: HUDMetrics.ringDiameter, height: HUDMetrics.ringDiameter)
                 .rotationEffect(.degrees(reduceMotion ? 0 : t / HUDMotion.loadingSpinPeriod * 360))
         }

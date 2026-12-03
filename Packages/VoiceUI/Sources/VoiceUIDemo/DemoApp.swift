@@ -114,6 +114,8 @@ struct DemoRoot: View {
                 }
                 .frame(width: 150)
                 Toggle("花哨壁纸", isOn: $demo.busyWall)
+                Toggle("浅色网页", isOn: $demo.brightWall)
+                Toggle("深色背景", isOn: $demo.nightWall)
             }
             Toggle("减弱动态效果", isOn: $demo.reduceMotion)
             Toggle("降低透明度", isOn: $demo.reduceTransparency)

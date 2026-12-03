@@ -32,6 +32,19 @@ enum Strings {
         static var a11yTyped: String { String(localized: "已输入", bundle: .module) }
     }
 
+    // MARK: 模型档位
+
+    enum Engine {
+        static var full: String { String(localized: "完整", bundle: .module) }
+        static var fullNote: String { String(localized: "更准，占内存多一些", bundle: .module) }
+        static var light: String { String(localized: "轻型", bundle: .module) }
+        static var lightNote: String { String(localized: "更快，占内存少", bundle: .module) }
+        static var notInstalled: String { String(localized: "未安装", bundle: .module) }
+        static var notLoaded: String { String(localized: "未加载", bundle: .module) }
+        static var notLoadedNote: String { String(localized: "用时自动加载", bundle: .module) }
+        static func loadFailed(_ why: String) -> String { String(localized: "加载失败：\(why)", bundle: .module) }
+    }
+
     // MARK: 菜单栏
 
     enum Menu {
@@ -51,8 +64,6 @@ enum Strings {
         static var systemDefaultMicrophone: String { String(localized: "系统默认", bundle: .module) }
         static var settings: String { String(localized: "设置…", bundle: .module) }
         static var quit: String { String(localized: "退出 Cyano", bundle: .module) }
-        static var notDownloaded: String { String(localized: "未下载", bundle: .module) }
-        static var downloading: String { String(localized: "下载中", bundle: .module) }
         static var a11yIcon: String { String(localized: "Cyano 语音输入", bundle: .module) }
     }
 
@@ -87,6 +98,7 @@ enum Strings {
         }
 
         static var needsInputMonitoring: String { String(localized: "连按和长按需要“输入监控”权限；没有授权时只有组合键生效。", bundle: .module) }
+        static var allOff: String { String(localized: "三种方式都关掉了：现在只能从菜单栏开始听写。", bundle: .module) }
         static var comboNeedsModifier: String { String(localized: "组合键至少要带一个修饰键（⌘ ⌥ ⌃ ⇧）。", bundle: .module) }
         static var recorderPrompt: String { String(localized: "按下新的组合键…", bundle: .module) }
         static var recorderIdle: String { String(localized: "点一下再按新组合", bundle: .module) }
@@ -151,12 +163,7 @@ enum Strings {
         static var idle15Minutes: String { String(localized: "15 分钟", bundle: .module) }
         static var idle1Hour: String { String(localized: "1 小时", bundle: .module) }
         static var idleNever: String { String(localized: "从不", bundle: .module) }
-        static var modelDownloaded: String { String(localized: "已下载", bundle: .module) }
         static var modelLoading: String { String(localized: "加载中", bundle: .module) }
-        static var download: String { String(localized: "下载", bundle: .module) }
-        static var cancel: String { String(localized: "取消", bundle: .module) }
-        static var retryDownload: String { String(localized: "重新下载", bundle: .module) }
-        static func downloadFailed(_ why: String) -> String { String(localized: "下载失败：\(why)", bundle: .module) }
 
         // 文本处理
         static var cleanup: String { String(localized: "整理", bundle: .module) }
@@ -189,8 +196,11 @@ enum Strings {
         static var appName: String { String(localized: "Cyano 语音输入", bundle: .module) }
         static func version(_ v: String) -> String { String(localized: "版本 \(v)", bundle: .module) }
         static var tagline: String { String(localized: "给 Mac 定制的本地语音输入法，识别全部在这台 Mac 上完成。", bundle: .module) }
-        static var acknowledgements: String { String(localized: "开源致谢", bundle: .module) }
         static var website: String { String(localized: "项目主页", bundle: .module) }
+        static var thirdPartyNotices: String { String(localized: "第三方声明", bundle: .module) }
+        static var thirdPartyNoticesNote: String { String(localized: "随应用一起提供的模型和开源库的名称、来源和许可证。", bundle: .module) }
+        static var noThirdPartyNotices: String { String(localized: "暂无内容", bundle: .module) }
+        static func license(_ name: String) -> String { String(localized: "许可证：\(name)", bundle: .module) }
     }
 
     // MARK: 权限名称
@@ -210,14 +220,7 @@ enum Strings {
     enum Onboarding {
         static var title: String { String(localized: "欢迎使用 Cyano 语音输入", bundle: .module) }
         static var subtitle: String { String(localized: "识别全部在这台 Mac 上完成，声音不会离开设备。", bundle: .module) }
-        static var model: String { String(localized: "识别模型", bundle: .module) }
-        static func modelPreparing(name: String, done: String, total: String) -> String {
-            String(localized: "\(name) · 正在准备 \(done) / \(total)", bundle: .module)
-        }
 
-        static func modelWaiting(name: String, size: String) -> String { String(localized: "\(name) · 约 \(size)", bundle: .module) }
-        static func modelReady(name: String) -> String { String(localized: "\(name) · 已就绪", bundle: .module) }
-        static func modelFailed(name: String) -> String { String(localized: "\(name) · 准备失败", bundle: .module) }
         static func footerHint(hotkey: String) -> String { String(localized: "准备好后，\(hotkey) 开始说话", bundle: .module) }
         static var later: String { String(localized: "稍后", bundle: .module) }
         static var next: String { String(localized: "继续", bundle: .module) }

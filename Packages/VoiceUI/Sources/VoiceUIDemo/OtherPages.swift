@@ -9,7 +9,7 @@ import VoiceUI
 struct MenuDemo: View {
     @Bindable private var demo = DemoModel.shared
     @State private var log = "还没点过菜单项"
-    @State private var engineID: String? = "qwen-1.7b-8bit"
+    @State private var engineID: String? = "full"
     @State private var microphoneID: String?
 
     private var state: MenuBarState {
@@ -75,12 +75,14 @@ struct MenuDemo: View {
 struct SettingsDemo: View {
     var initialPage: String?
     @State private var values = SettingsSamples.values
-    @State private var status = DemoOptions.current.modelReleased ? SettingsSamples.released : SettingsSamples.status
+    @State private var status = DemoOptions.current.modelReleased ? SettingsSamples.released
+        : DemoOptions.current.hotkeyBroken ? SettingsSamples.hotkeyBroken : SettingsSamples.status
     @State private var levelOn = false
 
     var body: some View {
         SettingsView(values: $values, status: status, actions: actions,
-                     initialPage: initialPage.flatMap(SettingsPage.init(rawValue:)) ?? .recognition)
+                     initialPage: initialPage.flatMap(SettingsPage.init(rawValue:)) ?? .recognition,
+                     opensThirdPartyNotices: initialPage == "notices")
             .task(id: levelOn) {
                 // 假的输入电平：页面要了才动。
                 var t = 0.0
@@ -94,8 +96,6 @@ struct SettingsDemo: View {
 
     private var actions: SettingsActions {
         SettingsActions(
-            downloadEngine: { id in simulateDownload(id) },
-            cancelDownload: { id in set(id, .notDownloaded) },
             requestPermission: { kind in
                 if let i = status.permissions.firstIndex(where: { $0.kind == kind }) { status.permissions[i].state = .granted }
             },
@@ -104,38 +104,21 @@ struct SettingsDemo: View {
             open: { _ in }
         )
     }
-
-    private func set(_ id: String, _ state: EngineState) {
-        if let i = status.engines.firstIndex(where: { $0.id == id }) { status.engines[i].state = state }
-    }
-
-    private func simulateDownload(_ id: String) {
-        Task { @MainActor in
-            for step in 0 ... 40 {
-                guard let engine = status.engines.first(where: { $0.id == id }) else { return }
-                if step > 0, case .notDownloaded = engine.state { return } // 中途取消了
-                set(id, .downloading(fraction: Double(step) / 40))
-                try? await Task.sleep(for: .milliseconds(90))
-            }
-            set(id, .downloaded)
-        }
-    }
 }
 
 // MARK: - 首次引导
 
 struct OnboardingDemo: View {
     @State private var state = OnboardingSamples.inProgress
-    @State private var preparing = true
     @State private var log = " "
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text("从哪一刻开始看").foregroundStyle(.secondary)
-                Button("刚打开") { state = OnboardingSamples.fresh; preparing = false }
-                Button("进行中") { state = OnboardingSamples.inProgress; preparing = true }
-                Button("全部就绪") { state = OnboardingSamples.complete; preparing = false }
+                Button("刚打开") { state = OnboardingSamples.fresh }
+                Button("进行中") { state = OnboardingSamples.inProgress }
+                Button("全部就绪") { state = OnboardingSamples.complete }
                 Text(log).foregroundStyle(.secondary)
             }
             .font(.system(size: 12))
@@ -147,15 +130,6 @@ struct OnboardingDemo: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 18)
         }
-        .task(id: preparing) {
-            // 假的模型准备进度。
-            while preparing, !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(200))
-                guard case let .preparing(done, total) = state.model.phase else { break }
-                let next = done + 40_000_000
-                state.model.phase = next >= total ? .ready : .preparing(doneBytes: next, totalBytes: total)
-            }
-        }
     }
 
     private var actions: OnboardingActions {
@@ -163,10 +137,6 @@ struct OnboardingDemo: View {
             requestPermission: { kind in
                 if let i = state.permissions.firstIndex(where: { $0.kind == kind }) { state.permissions[i].state = .granted }
                 log = "点了：授权\(kind.title)（演示里直接当作已允许）"
-            },
-            prepareModel: {
-                state.model.phase = .preparing(doneBytes: 0, totalBytes: 2_300_000_000)
-                preparing = true
             },
             later: { log = "点了：稍后" },
             finish: { log = "点了：继续" }

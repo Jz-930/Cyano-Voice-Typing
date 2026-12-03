@@ -3,7 +3,7 @@
 set -eu
 ROOT="${0:A:h:h:h}"
 CONFIG="${1:-Debug}"
-APP="$ROOT/build/DerivedData/Build/Products/$CONFIG/CyanoVoiceTyping.app"
+APP="$ROOT/build/DerivedData/Build/Products/$CONFIG/Cyano Voice Typing.app"
 if [[ "$CONFIG" != Debug && "$CONFIG" != Release ]] || (( $# > 2 )); then
   print -u2 -- "用法：$0 [Debug|Release] [--cyano-isolated-test]"
   exit 2

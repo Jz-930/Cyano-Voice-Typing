@@ -60,7 +60,10 @@ targets:
         product: VoiceUI
     settings:
       base:
-        PRODUCT_NAME: CyanoVoiceTyping
+        # 应用包直接叫"Cyano Voice Typing.app"；可执行文件和模块名保持不带空格，调试脚本按进程名找它。
+        PRODUCT_NAME: "Cyano Voice Typing"
+        PRODUCT_MODULE_NAME: CyanoVoiceTyping
+        EXECUTABLE_NAME: CyanoVoiceTyping
         CYANO_MODELS_SOURCE: "$(SRCROOT)/models"
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"

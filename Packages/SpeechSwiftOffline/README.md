@@ -13,5 +13,5 @@ Tools/offline/sync-speech-swift.sh /path/to/speech-swift
 应用的 Release 配置启用链接器死代码裁剪，移除 MLX 未引用的分布式套接字实现。发布时对最终应用包执行以下检查。
 
 ```sh
-Tools/offline/audit-release.sh /path/to/CyanoVoiceTyping.app
+Tools/offline/audit-release.sh "/path/to/Cyano Voice Typing.app"
 ```

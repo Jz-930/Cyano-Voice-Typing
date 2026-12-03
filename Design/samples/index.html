@@ -6,44 +6,45 @@
 <title>视觉方向对比</title>
 <script>
 (function () {
-  var p = new URLSearchParams(location.search);
-  var t = p.get('theme');
-  if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  document.documentElement.dataset.theme = t;
+  var p = new URLSearchParams(location.search), r = document.documentElement;
+  var t = p.get('theme'); if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  r.dataset.theme = t; r.dataset.wall = p.get('wall') === 'busy' ? 'busy' : 'plain';
 })();
 </script>
 <style>
 :root { --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif; --mono: ui-monospace, "SF Mono", Menlo, monospace; }
-:root[data-theme="light"] { --page: #ecedf0; --card: #ffffff; --ink: #1d1d1f; --ink2: #63666b; --ink3: #9a9da3; --sep: rgba(0,0,0,.09); --ctl: rgba(0,0,0,.06); --hi: #1d1d1f; --hi-ink: #fff; }
-:root[data-theme="dark"] { --page: #0f1012; --card: #1a1b1e; --ink: #f1f1f3; --ink2: #a3a6ab; --ink3: #6b6e74; --sep: rgba(255,255,255,.09); --ctl: rgba(255,255,255,.08); --hi: #f1f1f3; --hi-ink: #111; }
+:root[data-theme="light"] { --page: #F3F4F4; --card: #FFFFFF; --ink: #303638; --ink2: #687277; --ink3: #9AA2A6; --sep: rgba(48,54,56,.10); --ctl: rgba(48,54,56,.06); --hi: #303638; --hi-ink: #fff; --accent: #22676D; }
+:root[data-theme="dark"] { --page: #1E2324; --card: #262C2D; --ink: #E8ECEC; --ink2: #A3ABAE; --ink3: #788084; --sep: rgba(232,236,236,.10); --ctl: rgba(232,236,236,.08); --hi: #E8ECEC; --hi-ink: #1E2324; --accent: #87B5AF; }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { background: var(--page); color: var(--ink); font: 14px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
 .wrap { max-width: 1680px; margin: 0 auto; padding: 28px 24px 60px; }
 header { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; margin-bottom: 18px; }
 header h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -.01em; }
-header p { margin: 0; color: var(--ink2); max-width: 760px; }
+header p { margin: 0; color: var(--ink2); max-width: 780px; }
 .ctrls { display: flex; gap: 10px; flex-wrap: wrap; }
 .seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--ctl); }
-.seg button { border: 0; background: transparent; color: var(--ink2); font: 13px var(--font); padding: 6px 13px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.seg button { border: 0; background: transparent; color: var(--ink2); font: 13px var(--font); padding: 6px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
 .seg button[aria-pressed="true"] { background: var(--hi); color: var(--hi-ink); }
-.cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-@media (max-width: 960px) { .cols { grid-template-columns: 1fr; } }
-.col { min-width: 0; display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 12px; }
-.col > .dir { margin-bottom: 0; }
-@media (max-width: 960px) { .col { display: block; } .col > .dir { margin-bottom: 12px; } }
-.dir { background: var(--card); border-radius: 14px; padding: 14px 16px 12px; border: 1px solid var(--sep); margin-bottom: 12px; min-height: 150px; display: flex; flex-direction: column; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 960px) { .grid3 { grid-template-columns: 1fr; } }
+.dir { background: var(--card); border-radius: 14px; padding: 14px 16px 12px; border: 1px solid var(--sep); display: flex; flex-direction: column; }
 .dir h2 { margin: 0; font-size: 16px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .dir h2 em { font: 600 12px var(--mono); font-style: normal; color: var(--ink3); margin-right: 6px; }
 .dir h2 a { font: 12.5px var(--font); color: var(--ink2); text-decoration: none; white-space: nowrap; }
 .dir h2 a:hover { color: var(--ink); text-decoration: underline; }
 .dir .one { margin: 4px 0 6px; font-weight: 500; }
+.dir p.d { margin: 0 0 8px; color: var(--ink2); font-size: 12.5px; }
 .dir .tags { margin-top: auto; display: flex; flex-wrap: wrap; gap: 6px; }
 .dir .tags span { font-size: 11.5px; color: var(--ink2); background: var(--ctl); padding: 2px 8px; border-radius: 999px; }
-.dir p.d { margin: 0 0 8px; color: var(--ink2); font-size: 12.5px; }
+.frames { margin-top: 12px; }
+.frames.shared { grid-template-columns: 1fr; }
+.frames.shared .frame:not(:first-child) { display: none; }
 .frame { position: relative; overflow: hidden; border-radius: 14px; background: var(--card); border: 1px solid var(--sep); }
 .frame iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: transparent; }
-.note { margin-top: 22px; color: var(--ink3); font-size: 12px; }
+.note { margin-top: 18px; color: var(--ink3); font-size: 12px; }
+.shared-note { display: none; margin: 12px 0 0; color: var(--ink2); font-size: 13px; }
+.is-shared .shared-note { display: block; }
 </style>
 </head>
 <body>
@@ -51,52 +52,49 @@ header p { margin: 0; color: var(--ink2); max-width: 760px; }
   <header>
     <div>
       <h1>Cyano 语音输入 · 三套视觉方向</h1>
-      <p>同一组状态和页面，三种气质并排对比。选定一套后照着做 SwiftUI 实现；图标都是占位。动效是真实播放的，每列最上面一格是完整一次听写的循环演示。</p>
+      <p>三套用同一种液态玻璃、同一套黑白灰加 Cyano 青绿点睛；差别只在浮窗的位置、形态、展开收起和动效。每列最上面一格是完整一次听写的循环演示。图标都是占位。</p>
     </div>
     <div class="ctrls">
       <div class="seg" id="parts" role="group" aria-label="内容">
-        <button data-part="hud">浮窗各状态</button><button data-part="menu">菜单栏</button><button data-part="settings">设置窗口</button><button data-part="onboarding">首次引导</button>
+        <button data-part="hud">浮窗各状态</button><button data-part="menu">菜单栏</button><button data-part="settings">设置窗口</button><button data-part="onboarding">首次引导</button><button data-part="spec">规格</button>
       </div>
-      <div class="seg" id="themes" role="group" aria-label="外观">
-        <button data-theme="light">浅色</button><button data-theme="dark">深色</button>
-      </div>
+      <div class="seg" id="themes" role="group" aria-label="外观"><button data-theme="light">浅色</button><button data-theme="dark">深色</button></div>
+      <div class="seg" id="walls" role="group" aria-label="壁纸"><button data-wall="plain">素净壁纸</button><button data-wall="busy">花哨壁纸</button></div>
     </div>
   </header>
 
-  <div class="cols">
-    <div class="col">
-      <div class="dir">
-        <h2><span><em>A</em>液态玻璃</span><a href="a/index.html" target="_blank">单独打开 ↗</a></h2>
-        <p class="one">像系统自带的听写，存在感最低的原生工具。</p>
-        <p class="d">程序坞上方的玻璃胶囊；左侧圆形符号区分状态；标准系统菜单和系统设置式窗口。</p>
-        <div class="tags"><span>屏幕底部</span><span>系统材质</span><span>实现风险最小</span></div>
-      </div>
-      <div class="frame" data-dir="a"><iframe title="方向 A"></iframe></div>
+  <div class="grid3">
+    <div class="dir">
+      <h2><span><em>A</em>程序坞胶囊</span><a href="a/index.html" target="_blank">单独打开 ↗</a></h2>
+      <p class="one">像系统自带的听写：屏幕底部一颗玻璃胶囊。</p>
+      <p class="d">没字时只是一颗小胶囊；开口向两侧展开，超过一行长成两行。稳、轻微回弹。</p>
+      <div class="tags"><span>屏幕底部</span><span>最多两行</span><span>实现风险最小</span></div>
     </div>
-    <div class="col">
-      <div class="dir">
-        <h2><span><em>B</em>稿纸</span><a href="b/index.html" target="_blank">单独打开 ↗</a></h2>
-        <p class="one">安静、克制、以文字为中心的专业工具。</p>
-        <p class="d">刘海下方的不透明窄条；等宽小字写状态、宋体排预览，底边一根细线表达电平与进度；预览永远一行。</p>
-        <div class="tags"><span>屏幕顶部</span><span>不透明</span><span>信息密度高</span></div>
-      </div>
-      <div class="frame" data-dir="b"><iframe title="方向 B"></iframe></div>
+    <div class="dir">
+      <h2><span><em>B</em>刘海延伸</span><a href="b/index.html" target="_blank">单独打开 ↗</a></h2>
+      <p class="one">从刘海里长出来的一条玻璃，永远只占一行。</p>
+      <p class="d">没字时像刘海往下伸了一截；开口左右拉宽，再长也不换行，旧字左滚。干脆、只做水平伸缩。</p>
+      <div class="tags"><span>屏幕顶部</span><span>永远一行</span><span>底边进度线</span></div>
     </div>
-    <div class="col">
-      <div class="dir">
-        <h2><span><em>C</em>光球</span><a href="c/index.html" target="_blank">单独打开 ↗</a></h2>
-        <p class="one">有生命感的伙伴，跟着你的文字光标走。</p>
-        <p class="d">随声音变形的渐变光球加圆角卡片，出现在光标下方；菜单栏点开是自绘面板。</p>
-        <div class="tags"><span>光标旁</span><span>品牌感强</span><span>实现与调校成本高</span></div>
-      </div>
-      <div class="frame" data-dir="c"><iframe title="方向 C"></iframe></div>
+    <div class="dir">
+      <h2><span><em>C</em>光标气泡</span><a href="c/index.html" target="_blank">单独打开 ↗</a></h2>
+      <p class="one">跟着文字光标走的一粒玻璃圆点。</p>
+      <p class="d">没字时只有光标下一粒圆点；开口从圆点长出卡片，最多两行；拿不到光标时退到鼠标旁。弹性、最灵动。</p>
+      <div class="tags"><span>光标旁</span><span>最多两行</span><span>调校成本最高</span></div>
     </div>
   </div>
-  <p class="note">样张为自包含 HTML，不引用外部资源。也可以分别打开 a/、b/、c/ 下的 index.html 看整页。</p>
+  <p class="shared-note">这一部分三套共用，只显示一份（取自方向 A 的页面）。</p>
+  <div class="grid3 frames">
+    <div class="frame" data-dir="a"><iframe title="方向 A"></iframe></div>
+    <div class="frame" data-dir="b"><iframe title="方向 B"></iframe></div>
+    <div class="frame" data-dir="c"><iframe title="方向 C"></iframe></div>
+  </div>
+  <p class="note">样张为自包含 HTML，不引用外部资源；由 _build/build.py 生成。也可以分别打开 a/、b/、c/ 下的 index.html 看整页。</p>
 </div>
 
 <script>
-const WIDTH = { hud: 600, menu: 600, settings: 780, onboarding: 700 };
+const WIDTH = { hud: 600, menu: 600, settings: 1060, onboarding: 640, spec: 1100 };
+const SHARED = ['settings', 'onboarding'];
 const root = document.documentElement;
 const frames = [...document.querySelectorAll('.frame')];
 const heights = {};
@@ -104,8 +102,9 @@ let part = (location.hash.slice(1) in WIDTH) ? location.hash.slice(1) : 'hud';
 
 function layout() {
   frames.forEach(f => {
+    if (!f.offsetParent) return;
     const ifr = f.querySelector('iframe');
-    const w = WIDTH[part], scale = Math.min(1, f.clientWidth / w);
+    const w = SHARED.includes(part) ? Math.max(WIDTH[part], f.clientWidth) : WIDTH[part], scale = Math.min(1, f.clientWidth / w);
     const h = heights[f.dataset.dir + part] || 600;
     ifr.style.width = w + 'px'; ifr.style.height = h + 'px';
     ifr.style.transform = `scale(${scale})`;
@@ -113,24 +112,28 @@ function layout() {
   });
 }
 function load() {
-  frames.forEach(f => { f.querySelector('iframe').src = `${f.dataset.dir}/index.html?part=${part}&theme=${root.dataset.theme}`; });
+  const shared = SHARED.includes(part);
+  document.body.classList.toggle('is-shared', shared);
+  document.querySelector('.frames').classList.toggle('shared', shared);
+  frames.forEach((f, i) => { if (shared && i > 0) return; f.querySelector('iframe').src = `${f.dataset.dir}/index.html?part=${part}&theme=${root.dataset.theme}&wall=${root.dataset.wall}`; });
   document.querySelectorAll('#parts button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.part === part)));
   layout();
 }
-function setTheme(t) {
-  root.dataset.theme = t;
-  document.querySelectorAll('#themes button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === t)));
-  frames.forEach(f => { const w = f.querySelector('iframe').contentWindow; if (w) w.postMessage({ theme: t }, '*'); });
+function sync() {
+  document.querySelectorAll('#themes button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === root.dataset.theme)));
+  document.querySelectorAll('#walls button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.wall === root.dataset.wall)));
+  frames.forEach(f => { const w = f.querySelector('iframe').contentWindow; if (w) w.postMessage({ theme: root.dataset.theme, wall: root.dataset.wall }, '*'); });
 }
-document.querySelectorAll('#parts button').forEach(b => b.addEventListener('click', () => { part = b.dataset.part; history.replaceState(null, '', '#' + part); load(); }));
-document.querySelectorAll('#themes button').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.theme)));
+document.querySelectorAll('#parts button').forEach(b => b.addEventListener('click', () => { part = b.dataset.part; history.replaceState(null, '', location.search + '#' + part); load(); }));
+document.querySelectorAll('#themes button').forEach(b => b.addEventListener('click', () => { root.dataset.theme = b.dataset.theme; sync(); }));
+document.querySelectorAll('#walls button').forEach(b => b.addEventListener('click', () => { root.dataset.wall = b.dataset.wall; sync(); }));
 window.addEventListener('message', e => {
   const d = e.data;
   if (!d || !d.cyanoSample || d.part !== part) return;
-  heights[d.cyanoSample + d.part] = d.h; layout();
+  heights[d.cyanoSample.toLowerCase() + d.part] = d.h; layout();
 });
 window.addEventListener('resize', layout);
-setTheme(root.dataset.theme);
+sync();
 load();
 </script>
 </body>

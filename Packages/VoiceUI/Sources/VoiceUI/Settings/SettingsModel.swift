@@ -47,8 +47,8 @@ public enum ModelIdleRelease: String, CaseIterable, Identifiable, Codable, Senda
 
     public var id: String { rawValue }
 
-    /// 默认 5 分钟。
-    public static let `default` = ModelIdleRelease.minutes5
+    /// 默认 30 秒：重新加载只要约半秒，没必要长时间占着内存。
+    public static let `default` = ModelIdleRelease.seconds30
 
     /// 闲置多少秒后释放；"从不"为 nil。
     public var seconds: Double? {

@@ -200,12 +200,12 @@ struct SettingsLogicTests {
         #expect(!EngineState.failed(message: "x").isAvailable)
     }
 
-    @Test("闲置后释放内存：六个选项，默认 5 分钟")
+    @Test("闲置后释放内存：六个选项，默认 30 秒")
     func idleRelease() {
         #expect(ModelIdleRelease.allCases.map(\.title) == ["30 秒", "1 分钟", "5 分钟", "15 分钟", "1 小时", "从不"])
         #expect(ModelIdleRelease.allCases.map(\.seconds) == [30, 60, 300, 900, 3600, nil])
-        #expect(ModelIdleRelease.default == .minutes5)
-        #expect(SettingsValues().modelIdleRelease == .minutes5)
+        #expect(ModelIdleRelease.default == .seconds30)
+        #expect(SettingsValues().modelIdleRelease == .seconds30)
     }
 
     @Test("已释放的模型仍可选；占用内存只在已加载且有数值时显示")

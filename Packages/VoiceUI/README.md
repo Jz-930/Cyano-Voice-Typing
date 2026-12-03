@@ -106,7 +106,7 @@ Window(VoiceUIText.settingsWindowTitle, id: "settings") {
 OnboardingView(state: onboardingState, actions: onboardingActions)   // 宽 560，放进自己的窗口
 ```
 
-模型按需加载、闲置释放：`SettingsValues.modelIdleRelease`（`ModelIdleRelease`：30 秒、1 分钟、5 分钟〔默认〕、15 分钟、1 小时、从不；`seconds` 给出秒数，"从不"为 nil）是用户选的释放时间，计时和释放由 App / 核心线做。模型的现状由 App 写进 `SettingsStatus.engines`：加载着是 `.ready` 并在 `memoryBytes` 填实测占用（界面显示"已加载 · 占用内存 2.1 GB"），闲置释放后改成 `.released`、`memoryBytes` 置 nil（界面显示"已释放 · 不占内存，用时自动加载"）。
+模型按需加载、闲置释放：`SettingsValues.modelIdleRelease`（`ModelIdleRelease`：30 秒〔默认〕、1 分钟、5 分钟、15 分钟、1 小时、从不；`seconds` 给出秒数，"从不"为 nil）是用户选的释放时间，计时和释放由 App / 核心线做。模型的现状由 App 写进 `SettingsStatus.engines`：加载着是 `.ready` 并在 `memoryBytes` 填实测占用（界面显示"已加载 · 占用内存 2.1 GB"），闲置释放后改成 `.released`、`memoryBytes` 置 nil（界面显示"已释放 · 不占内存，用时自动加载"）。
 
 `SettingsValues` 里的 `HotkeySettings` 和系统线的 `HotkeyConfiguration` 三种触发方式一一对应（`multiTap` / `combo` / `hold`，各自有 `isEnabled`）；`PermissionKind` 和系统线同名类型一一对应。
 

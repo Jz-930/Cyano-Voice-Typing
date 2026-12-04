@@ -141,6 +141,7 @@ def rows(path, external_power=None):
             "tier": result["tier"],
             "mode": result["mode"],
             "fixture": result.get("fixture", "standard"),
+            "display_state": result.get("displayState", "awake"),
             "temperature": session["temperature"],
             "interval_s": result["interval"],
             "continuous_interval_s": result.get("continuousInterval"),

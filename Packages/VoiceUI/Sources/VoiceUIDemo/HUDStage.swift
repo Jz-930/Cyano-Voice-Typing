@@ -148,9 +148,19 @@ struct HUDStage: View {
                 .pickerStyle(.segmented)
                 .frame(width: 230)
             }
+            // 前九个是 0.1 的状态，后面是 0.2 省电模式的，分两行放，免得按钮挤得看不清。
+            let samples = HUDSamples.gallery(placement: placement)
             HStack(spacing: 6) {
                 Text("直接看某个状态").foregroundStyle(.secondary)
-                ForEach(Array(HUDSamples.gallery(placement: placement).enumerated()), id: \.offset) { _, sample in
+                ForEach(Array(samples.prefix(9).enumerated()), id: \.offset) { _, sample in
+                    Button(sample.name) { player.show(sample.state, note: sample.name) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            }
+            HStack(spacing: 6) {
+                Text("省电模式").foregroundStyle(.secondary)
+                ForEach(Array(samples.dropFirst(9).enumerated()), id: \.offset) { _, sample in
                     Button(sample.name) { player.show(sample.state, note: sample.name) }
                         .buttonStyle(.bordered)
                         .controlSize(.small)

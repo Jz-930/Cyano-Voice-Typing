@@ -14,6 +14,8 @@ enum Strings {
         static func loading(percent: String) -> String { String(localized: "加载中 \(percent)%", bundle: .module) }
         static var emptyResult: String { String(localized: "没有识别到文字", bundle: .module) }
         static var recognizing: String { String(localized: "正在识别…", bundle: .module) }
+        /// 省电模式聆听时卡片上的字。
+        static var listening: String { String(localized: "正在听", bundle: .module) }
         static var copied: String { String(localized: "已复制", bundle: .module) }
         static var copiedHint: String { String(localized: "，请在 30 秒内按 ⌘V 粘贴", bundle: .module) }
         static var copiedComposingHint: String { String(localized: "，请先结束组字，并在 30 秒内按 ⌘V 粘贴", bundle: .module) }
@@ -31,6 +33,7 @@ enum Strings {
         // 旁白
         static var a11yLoading: String { String(localized: "模型加载中，已在录音", bundle: .module) }
         static var a11yListening: String { String(localized: "正在聆听", bundle: .module) }
+        static var a11yListeningPowerSaving: String { String(localized: "正在听，说完后一次出字", bundle: .module) }
         static var a11yProcessing: String { String(localized: "正在处理", bundle: .module) }
         static var a11yTyped: String { String(localized: "已输入", bundle: .module) }
     }
@@ -62,6 +65,9 @@ enum Strings {
         static var start: String { String(localized: "开始听写", bundle: .module) }
         static var stop: String { String(localized: "结束听写", bundle: .module) }
         static var engines: String { String(localized: "识别引擎", bundle: .module) }
+        static var powerSaving: String { String(localized: "省电模式", bundle: .module) }
+        static var powerSavingNote: String { String(localized: "说完后一次出字", bundle: .module) }
+        static var powerSavingNextTime: String { String(localized: "下次听写生效", bundle: .module) }
         static var microphones: String { String(localized: "麦克风", bundle: .module) }
         static var systemDefaultMicrophone: String { String(localized: "系统默认", bundle: .module) }
         static var settings: String { String(localized: "设置…", bundle: .module) }
@@ -162,6 +168,8 @@ enum Strings {
 
         // 闲置后释放内存
         static var idleRelease: String { String(localized: "闲置后释放内存", bundle: .module) }
+        static var powerSaving: String { String(localized: "省电模式", bundle: .module) }
+        static var powerSavingNote: String { String(localized: "打开后录音时只显示收音情况，不显示边说边出的文字，更省电。", bundle: .module) }
         static var idleReleaseNote: String { String(localized: "释放后下次按快捷键会自动重新加载，约半秒，期间说的话不会丢。", bundle: .module) }
         static var idle30Seconds: String { String(localized: "30 秒", bundle: .module) }
         static var idle1Minute: String { String(localized: "1 分钟", bundle: .module) }

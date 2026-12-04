@@ -17,6 +17,8 @@ public enum HUDGlyph: Equatable, Sendable {
     case alert
     /// 划掉的麦克风：麦克风中断或不可用。
     case micOff
+    /// 麦克风：省电模式下正在听（模型已就绪）。
+    case microphone
 }
 
 /// 卡片里放什么。没有卡片时只剩圆点。
@@ -33,9 +35,12 @@ public enum HUDCardContent: Equatable, Sendable {
     case emptyResult
     /// 失败说明加按钮。
     case failure(HUDFailure)
+    /// 省电模式的收音反馈："正在听"加一组音量条。音量不在这里（由 `HUDState.inputLevel` 直接驱动），
+    /// 所以音量变化不算换画面。
+    case capture
 
     /// 粗分类：同一类之间只换文字，不同类之间内容交叉淡入。
-    public enum Kind: Equatable, Sendable { case loading, text, copied, emptyResult, failure }
+    public enum Kind: Equatable, Sendable { case loading, text, copied, emptyResult, failure, capture }
 
     public var kind: Kind {
         switch self {
@@ -44,6 +49,7 @@ public enum HUDCardContent: Equatable, Sendable {
         case .copied: .copied
         case .emptyResult: .emptyResult
         case .failure: .failure
+        case .capture: .capture
         }
     }
 }
@@ -72,6 +78,10 @@ public struct HUDPresentation: Equatable, Sendable {
             isVisible = false
             glyph = .listeningRing
             card = nil
+        case .listening where state.powerSaving:
+            // 省电模式：不出预览，只显示收音情况。模型还在加载时圆点照旧是虚线环，卡片照样报收音。
+            if case .loading = state.model { glyph = .loadingRing } else { glyph = .microphone }
+            card = .capture
         case .listening:
             switch state.model {
             case let .loading(progress):
@@ -87,7 +97,8 @@ public struct HUDPresentation: Equatable, Sendable {
                 // 说完了模型还没好：继续报加载进度，就绪后会自动补送。
                 card = .loading(percent: HUDText.percent(progress))
             } else {
-                card = .processing(text)
+                // 省电模式没有预览：直接"正在识别…"。
+                card = .processing(state.powerSaving ? "" : text)
             }
         case .emptyResult:
             glyph = .alert
@@ -114,6 +125,18 @@ public struct HUDPresentation: Equatable, Sendable {
         return false
     }
 
+    /// 这个画面里有哪些逐帧刷新的循环动画。没有列出的画面完全静止，只在状态或音量档位变了时才重绘。
+    /// 聆听（普通模式的细环、省电模式的麦克风和音量条）不在其中：它们只跟着音量档位动，安静时停住。
+    /// "减弱动态效果"打开时加载环和光带也停（见 `HUDDot`、`Shimmer`），处理中的旋转弧照转。
+    public var frameLoops: Set<HUDFrameLoop> {
+        guard isVisible else { return [] }
+        var loops: Set<HUDFrameLoop> = []
+        if glyph == .loadingRing { loops.insert(.loadingSpin) }
+        if glyph == .spinner { loops.insert(.processingSpin) }
+        if case .processing = card { loops.insert(.shimmer) }
+        return loops
+    }
+
     /// 这个状态停多久之后自动收起；nil 表示不自动收起。
     public var autoDismissDelay: Double? {
         guard isVisible else { return nil }
@@ -123,6 +146,27 @@ public struct HUDPresentation: Equatable, Sendable {
         default: return nil
         }
     }
+}
+
+/// 浮窗里会逐帧刷新的循环动画。每一种都有刷新率上限（`frameRate`）。
+public enum HUDFrameLoop: Hashable, Sendable, CaseIterable {
+    /// 加载中的虚线环慢转（2.4 秒一圈）。
+    case loadingSpin
+    /// 处理中的旋转弧（0.8 秒一圈）。
+    case processingSpin
+    /// 处理中文字上的光带（1.4 秒一遍）。
+    case shimmer
+
+    /// 每秒最多刷新几次。慢转和光带 30 次就看不出卡顿；旋转弧转得快，给 60。
+    public var frameRate: Double {
+        switch self {
+        case .loadingSpin, .shimmer: HUDMotion.slowLoopFrameRate
+        case .processingSpin: HUDMotion.fastLoopFrameRate
+        }
+    }
+
+    /// 给 `TimelineView(.animation(minimumInterval:))` 用的最小间隔。
+    public var minimumInterval: Double { 1 / frameRate }
 }
 
 /// 两个画面之间走哪一条衔接。和规格《状态衔接动效》一行对一条。
@@ -160,6 +204,7 @@ public enum HUDTransition: Equatable, Sendable {
         switch (old.card, new.card) {
         case (nil, nil):
             if new.glyph == .check { return .toDone }
+            if old.glyph == .loadingRing, new.glyph == .microphone { return .modelReady }
             if old.glyph == .loadingRing, new.glyph == .listeningRing { return .modelReady }
             if new.glyph == .spinner { return .toProcessing }
             return old.glyph == new.glyph ? .none : .contentSwap
@@ -175,6 +220,12 @@ public enum HUDTransition: Equatable, Sendable {
                 return HUDText.needsTwoLines(a) == HUDText.needsTwoLines(b) ? .textStream : .lineChange
             case (.loading, .loading): return old.glyph == new.glyph ? .none : .toProcessing
             case (.preview, .processing): return .toProcessing
+            // 省电模式：加载 → 就绪只换圆点里的图形，"正在听"卡片原地不动。
+            case (.capture, .capture):
+                if old.glyph == new.glyph { return .none }
+                return old.glyph == .loadingRing ? .modelReady : .contentSwap
+            // 省电模式说完：卡片原地换成"正在识别…"（或模型还没好时的"加载中"）。
+            case (.capture, .processing), (.capture, .loading): return .toProcessing
             default: return was.kind == now.kind && old.glyph == new.glyph ? .none : .contentSwap
             }
         }

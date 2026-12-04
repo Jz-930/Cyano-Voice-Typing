@@ -51,6 +51,8 @@ final class VoiceUIPanelFactory: PanelContentFactory {
         var engine: PanelEngineStatus
         var level: Float
         var duration: TimeInterval
+        var powerSaving: Bool
+        var captureStarted: Bool
         var placement: PanelPlacementMode
         var placementReady: Bool
 
@@ -61,13 +63,15 @@ final class VoiceUIPanelFactory: PanelContentFactory {
             engine = model.engineStatus
             level = model.audioLevel
             duration = model.recordedDuration
+            powerSaving = model.powerSaving
+            captureStarted = model.captureStarted
             placement = model.placement
             placementReady = model.placementReady
         }
     }
 
     static func hudState(_ s: Snapshot) -> HUDState {
-        var state = HUDState(placement: hudPlacement(s.placement))
+        var state = HUDState(placement: hudPlacement(s.placement), captureStarted: false)
         // 模型没就绪（没加载或加载中）时报"加载中"；控制器不给进度，传 nil。
         // 加载失败会让会话进入失败阶段，这里不用单独处理。
         switch s.engine {
@@ -81,9 +85,12 @@ final class VoiceUIPanelFactory: PanelContentFactory {
             // 位置还没定好时先不出现。
             state.phase = s.placementReady ? .listening : .hidden
             state.previewText = s.preview
-            state.inputLevel = Double(min(max(s.level, 0), 1))
+            state.powerSaving = s.powerSaving
+            state.captureStarted = s.captureStarted
+            if s.captureStarted { state.inputLevel = Double(min(max(s.level, 0), 1)) }
         case .processing:
             state.phase = .processing
+            state.powerSaving = s.powerSaving
             state.previewText = s.preview
         case .emptyResult:
             state.phase = .emptyResult

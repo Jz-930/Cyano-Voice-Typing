@@ -333,9 +333,9 @@ struct HUDTimelineTests {
     func coverage() {
         let shown = HUDDemoTimeline.everything().map { HUDPresentation($0.state) }.filter(\.isVisible)
         let glyphs = Set(shown.map { "\($0.glyph)" })
-        #expect(glyphs == ["loadingRing", "listeningRing", "spinner", "check", "clipboard", "alert", "micOff"])
+        #expect(glyphs == ["loadingRing", "listeningRing", "spinner", "check", "clipboard", "alert", "micOff", "microphone"])
         let kinds = shown.compactMap { $0.card?.kind }
-        for kind in [HUDCardContent.Kind.loading, .text, .copied, .failure] { #expect(kinds.contains(kind)) }
+        for kind in [HUDCardContent.Kind.loading, .text, .copied, .failure, .capture] { #expect(kinds.contains(kind)) }
         #expect(shown.contains { $0.card == .processing("") })
         #expect(shown.contains { if case let .preview(t) = $0.card { HUDText.wrappedLineCount(t) > 2 } else { false } })
     }
@@ -345,9 +345,9 @@ struct HUDTimelineTests {
         #expect(HUDDemoTimeline.dictation.steps(placement: .aboveDock).allSatisfy { $0.state.placement == .aboveDock })
     }
 
-    @Test("样张九个状态齐全")
+    @Test("样张九个状态加省电四个齐全")
     func gallery() {
-        #expect(HUDSamples.gallery.count == 9)
+        #expect(HUDSamples.gallery.count == 13)
         #expect(HUDSamples.gallery.allSatisfy { HUDPresentation($0.state).isVisible })
     }
 }

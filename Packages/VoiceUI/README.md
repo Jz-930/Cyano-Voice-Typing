@@ -11,7 +11,7 @@ Cyano Voice Typing 的界面：浮窗（方向 C · 光标气泡）、菜单栏�
 | 位置 | 内容 |
 | --- | --- |
 | `Sources/VoiceUI/Theme/` | `Palette` 颜色、`HUDMetrics` 尺寸、`Typography` 字号、`HUDMotion` 每条衔接的时长曲线、`GlassSurface` 玻璃表面 |
-| `Sources/VoiceUI/HUD/` | 浮窗：`HUDState`（输入）、`HUDPresentation` / `HUDTransition` / `HUDLayout`（纯逻辑）、`HUDModel`（状态持有者）、`HUDView` 及圆点、卡片、预览文字 |
+| `Sources/VoiceUI/HUD/` | 浮窗：`HUDState`（输入）、`HUDPresentation` / `HUDTransition` / `HUDLayout` / `HUDLevel`（纯逻辑）、`HUDModel`（状态持有者）、`HUDView` 及圆点、卡片、预览文字 |
 | `Sources/VoiceUI/MenuBar/` | `MenuBarState`、`MenuBarMenu`（菜单内容）、`MenuBarLabel` / `MenuBarIcon`（图标四态） |
 | `Sources/VoiceUI/Settings/` | `SettingsValues` / `SettingsStatus` / `SettingsActions`、`SettingsView`（五页）、快捷键类型与 `HotkeyDisplay` |
 | `Sources/VoiceUI/Onboarding/` | `OnboardingState`、`OnboardingView` |
@@ -40,8 +40,8 @@ build/voiceui/Build/Products/Debug/VoiceUIDemo
 
 演示程序有四页（窗口顶部切换，或菜单栏"演示"菜单、⌘1–⌘4）：
 
-- **浮窗**：选一条时间线点"播放"，浮窗按真实使用的顺序自动走一遍；"全部连播"把六条时间线连起来，覆盖所有状态。可调速度（放慢到 0.1× 看衔接）、背景（花哨壁纸、浅色网页、深色背景，后两种不随应用外观变，用来看"深色应用配浅色内容"这类情形）、摆法（光标下方 / 光标上方 / 屏幕底部）、壁纸、外观、"减弱动态效果"、"降低透明度"。勾"用真的浮窗显示"会把浮窗放进一个不抢焦点的透明面板，浮在所有窗口之上。
-- **菜单栏**：图标四态；窗口里有一个能点开的菜单，屏幕右上角菜单栏里也有一个真的图标。
+- **浮窗**：选一条时间线点"播放"，浮窗按真实使用的顺序自动走一遍；"全部连播"把七条时间线连起来，覆盖所有状态。"省电模式"那条是 0.2 新加的（也可用 `--timeline powerSaving` 直接放），"直接看某个状态"下面一行是省电模式的四个状态。可调速度（放慢到 0.1× 看衔接）、背景（花哨壁纸、浅色网页、深色背景，后两种不随应用外观变，用来看"深色应用配浅色内容"这类情形）、摆法（光标下方 / 光标上方 / 屏幕底部）、壁纸、外观、"减弱动态效果"、"降低透明度"。勾"用真的浮窗显示"会把浮窗放进一个不抢焦点的透明面板，浮在所有窗口之上。
+- **菜单栏**：图标四态；窗口里有一个能点开的菜单（含"省电模式"开关，切到"聆听中"后再改开关能看到"下次听写生效"），屏幕右上角菜单栏里也有一个真的图标（`--power-saving`、`--menu-activity 2 --menu-next-time` 改它的状态，`--open-menu <文件>` 启动后自动点开它并把菜单窗口编号写进文件，供 `screencapture -l` 截菜单）。
 - **设置窗口**、**首次引导**：按钮点了只改演示里的假状态。
 
 启动参数见 `Sources/VoiceUIDemo/DemoOptions.swift`，可用来直接打开某个状态。在 Xcode 里打开本目录的 `Package.swift`，每个界面都有 `#Preview`。
@@ -125,6 +125,59 @@ OnboardingView(state: onboardingState, actions: onboardingActions)   // 宽 560�
 
 `SettingsValues` 里的 `HotkeySettings` 和系统线的 `HotkeyConfiguration` 三种触发方式一一对应（`multiTap` / `combo` / `hold`，各自有 `isEnabled`）；`PermissionKind` 和系统线同名类型一一对应。
 
+## 0.2 的接法（C-04 能效版）
+
+这一轮只加省电相关的东西，0.1.1 的字段、回调、映射表都不变；新字段全有默认值，不传就是 0.1.1 的样子。
+
+### 新增了什么
+
+| 位置 | 新增 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `HUDState` | `powerSaving: Bool` | `false` | 这一次听写是不是省电模式。为 true 时聆听期间显示麦克风、"正在听"和三根音量条，`previewText` 不显示；处理中直接"正在识别…" |
+| `HUDState` | `captureStarted: Bool` | `true` | 麦克风是否已真正开始收音。只影响省电模式的麦克风图形（没开始时淡，开始后变实） |
+| `MenuBarState` | `powerSaving: Bool` | `false` | 菜单里"省电模式"的勾 |
+| `MenuBarState` | `sessionPowerSaving: Bool?` | `nil` | 正在进行的这次听写用的值；和 `powerSaving` 不同时，菜单小字从"说完后一次出字"变成"下次听写生效" |
+| `MenuBarActions` | `setPowerSaving: (Bool) -> Void` | 空 | 菜单里勾选 / 取消 |
+| `SettingsValues` | `powerSaving: Bool` | `false` | 设置"识别与输入 › 识别引擎"里的同一个开关，经 `Binding` 改 |
+| 纯逻辑 | `HUDLevel`、`HUDPresentation.frameLoops`、`HUDFrameLoop` | — | 音量分档、何时有逐帧动画；App 不用调，单测和排查用 |
+
+### App 怎么传
+
+```swift
+// 浮窗（VoiceUIPanel.hudState 里，录音阶段）：
+state.powerSaving = 这次听写开始时的 session.previewEnabled == false   // 录音途中改设置不影响这一次
+state.captureStarted = 设备已经送出第一块音频                            // 已请求录音、设备还没出声时为 false
+state.inputLevel = Double(controller.audioLevel)                          // 照旧，每块音频都可以传
+
+// 菜单：
+menuState.powerSaving = settings.powerSaving
+menuState.sessionPowerSaving = 正在录音 ? 这次听写开始时的值 : nil
+menuActions.setPowerSaving = { settings.powerSaving = $0 }               // 存设置；从下一次听写起生效
+
+// 设置窗口：SettingsValues.powerSaving 和菜单是同一个设置，App 存取、迁移、"清空全部数据"后回到 false。
+```
+
+三种收音情况怎么映射（E-05 要核对的）：
+
+| 会话里发生了什么 | `HUDState` | 省电模式下看到的 |
+| --- | --- | --- |
+| 按下快捷键、已请求录音，设备还没出声 | `phase = .listening`，`captureStarted = false` | 麦克风淡灰，"正在听"，音量条停在最低 |
+| 设备真正开始收音 | `captureStarted = true`，`inputLevel` 跟着变 | 麦克风变实；说话时音量条升起、亮成墨绿，安静时落回、停住 |
+| 模型还在加载（照旧在录） | `model = .loading(progress:)` | 圆点是虚线环慢转，卡片照样"正在听"加音量条；就绪后虚线环换成麦克风，卡片不动 |
+| 设备中断 | `phase = .failed(HUDFailure(reason: .microphoneInterrupted, …))` | 和 0.1.1 一样：划掉的麦克风加"麦克风断开 · 已保留 0:09" |
+| 再按一次结束 | `phase = .processing` | "正在识别…"加旋转弧，之后送达、复制、失败都和 0.1.1 一样 |
+
+### 普通模式省了什么（App 什么都不用改）
+
+- 聆听时圆点里的墨绿细环不再逐帧"呼吸"：外形只由音量决定，安静时停在 0.1.1 呼吸的中间样子（0.9 倍、不透明度 0.85），一帧都不画；有声音时照旧跟手（同一条弹簧），声音停了 0.6 秒慢慢落定再停住。
+- 音量先分档（`HUDLevel`）：细环按 1/40 一档，音量条按分贝分四档。档位没变时 `HUDModel.update` 直接返回，不改 `state`、不触发重绘，所以 App 每块音频都传电平也没关系。`state.inputLevel` 因此是"最近一次显示出来的"音量。
+- 剩下的循环动画都有刷新率上限：加载环、光带每秒 30 次，处理中旋转弧每秒 60 次（`HUDFrameLoop.frameRate`）。浮窗看不见（`phase = .hidden`）时圆点和卡片整个不在视图树里，没有任何逐帧动画。
+- 实测（演示程序，同一台机器，`top` 每秒采样）：聆听、没说话时演示进程 CPU 从 0.1.1 的约 6.3% 降到 0.0%；省电模式安静时 0.0%；处理中约 7%（和 0.1.1 相同，只持续一两秒）。
+
+### 旁白
+
+阶段变了（出现、加载好、开始处理、送达、出错）时浮窗会让旁白念一句，用的是浮窗原有的无障碍标签；音量变化、出字、加载进度不念。
+
 ## 实测得到的几条经验（macOS 27.2）
 
 - 内容要放在玻璃"里面"（对内容本身用 `glassEffect`）。把玻璃做成内容背后的一层再放进 `GlassEffectContainer`，玻璃会盖住内容。
@@ -132,6 +185,7 @@ OnboardingView(state: onboardingState, actions: onboardingActions)   // 宽 560�
 - 玻璃里的内容会被玻璃外形裁切。出字时卡片宽度要跟得快（140ms），否则新字会被卡片边缘挡住。
 - 圆点和卡片放在同一个 `GlassEffectContainer` 里、间距 6：卡片长出和缩回时两块玻璃会流动相连，静止时互不粘连。
 - 玻璃的明暗跟着背后的内容走，不跟着应用外观走：深色模式的玻璃叠在白色网页上会变成浅灰（实测亮度 0.53），深色模式的浅灰字只剩 1.1:1。系统的分层文字样式（`.secondary` 等）在自定义玻璃上并不会因此翻成深色字。做法是在玻璃里垫一层跟应用外观走的薄底（`Palette.glassScrim`，深色 72%、浅色 65%），再用浮窗专用的文字色 `Palette.HUDInk`。实测各组合对比度见 `coordination/reports/C-03-ui-fixes.md`。
+- `TimelineView(.animation)` 只要在视图树里就一直按屏幕刷新率重绘，哪怕画出来的东西没变：0.1.1 聆听时演示进程 CPU 常驻约 6%，去掉后为 0。`.animation(minimumInterval:)` 的上限是有效的，但不和帧数成比例（处理中 60 次约 7%，压到 5 次仍有约 5%），真正省电靠的是不需要时不放 `TimelineView`。
 - 裸可执行文件带落单的启动参数时，AppKit 会把它当成要打开的文件而不开默认窗口；演示程序里用 `NSTreatUnknownArgumentsAsOpen = NO` 关掉了。
 
 ## 图标

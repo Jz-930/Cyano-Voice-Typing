@@ -3,6 +3,7 @@
 #   package-release.sh release [输出父目录]   一条命令出一个版本：<输出父目录>/<提交号>/ 下的安装映像、拆分段、校验值、安装说明
 #   package-release.sh build [输出父目录]     只构建并校验签名好的应用
 # 输出父目录缺省为仓库根的 dist/。模型从 CYANO_MODELS_SOURCE（缺省为仓库根的 models/）取。
+# 可用 CYANO_DMG_LAYOUT_TEMPLATE 指定已签名的排版模板，以免打开访达。
 set -euo pipefail
 export LC_ALL=C
 
@@ -120,7 +121,8 @@ build_app "$work"
 version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$work/$app_name/Contents/Info.plist")"
 dmg_name="Cyano Voice Typing $version.dmg"
 part_base="CyanoVoiceTyping-$version.dmg"
-"$root/Tools/integration/make-dmg.sh" "$work/$app_name" "$work/$dmg_name"
+CYANO_DERIVED_DATA="${CYANO_DERIVED_DATA:-$root/build/DerivedData}" \
+    "$root/Tools/integration/make-dmg.sh" "$work/$app_name" "$work/$dmg_name"
 
 # 挂载做好的映像，从里面再校验一遍应用和排版文件。
 mkdir "$mountpoint"

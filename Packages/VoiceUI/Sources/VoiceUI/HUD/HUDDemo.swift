@@ -8,8 +8,10 @@ public enum HUDSamples {
 
     /// 九个状态各一份，顺序和样张一致。
     public static func gallery(placement: HUDPlacement = .caretBelow) -> [(name: String, state: HUDState)] {
-        func s(_ phase: HUDPhase, _ text: String = "", model: HUDModelStatus = .ready, level: Double = 0) -> HUDState {
-            HUDState(phase: phase, previewText: text, model: model, inputLevel: level, placement: placement)
+        func s(_ phase: HUDPhase, _ text: String = "", model: HUDModelStatus = .ready, level: Double = 0,
+               powerSaving: Bool = false) -> HUDState {
+            HUDState(phase: phase, previewText: text, model: model, inputLevel: level, placement: placement,
+                     powerSaving: powerSaving)
         }
         return [
             ("模型加载中", s(.listening, model: .loading(progress: 0.62))),
@@ -21,6 +23,11 @@ public enum HUDSamples {
             ("已复制到剪贴板", s(.delivered(.copiedToClipboard))),
             ("出错可重试", s(.failed(HUDFailure(reason: .recognitionFailed)))),
             ("麦克风中断", s(.failed(HUDFailure(reason: .microphoneInterrupted, retainedSeconds: 9)))),
+            // 0.2 省电模式（排在后面，前九个的编号不变）
+            ("省电 · 加载中", s(.listening, model: .loading(progress: 0.4), level: 0.04, powerSaving: true)),
+            ("省电 · 安静", s(.listening, powerSaving: true)),
+            ("省电 · 说话", s(.listening, level: 0.08, powerSaving: true)),
+            ("省电 · 处理中", s(.processing, powerSaving: true)),
         ]
     }
 
@@ -55,6 +62,8 @@ public enum HUDDemoTimeline: String, CaseIterable, Identifiable, Sendable {
     case microphoneLost
     /// 没出预览就结束：直接"正在识别…"。
     case noPreview
+    /// 省电模式：不出预览，只有麦克风、"正在听"和音量条；中间停顿时音量条落回并停住；说完一次出字。
+    case powerSaving
 
     public var id: String { rawValue }
 
@@ -66,6 +75,7 @@ public enum HUDDemoTimeline: String, CaseIterable, Identifiable, Sendable {
         case .failureAndRetry: "识别失败后重试"
         case .microphoneLost: "麦克风中断"
         case .noPreview: "没出预览就结束"
+        case .powerSaving: "省电模式"
         }
     }
 
@@ -95,6 +105,18 @@ public enum HUDDemoTimeline: String, CaseIterable, Identifiable, Sendable {
             }
             add(0.25, "说完，停顿", { $0.inputLevel = 0.03 })
         }
+        /// 省电模式说一段：不出字，只有音量起伏。取笔记本内建麦克风正常说话的均方根电平量级（约 -44～-20 dB）。
+        func murmur(seconds: Double, seed: Double) {
+            let step = 0.06
+            var t = 0.0
+            while t < seconds {
+                let syllable = abs(sin((t + seed) * 9.3)) * (0.6 + 0.4 * abs(sin((t + seed) * 2.1)))
+                let level = 0.006 + 0.094 * syllable * syllable
+                add(step, "说话：音量条跟着升降", { $0.inputLevel = level })
+                t += step
+            }
+            add(step, "停顿：音量条慢慢落回、停住，\"正在听\"还在", { $0.inputLevel = 0.002 })
+        }
         func finishTyped() {
             add(1.7, "输入完成：卡片缩回圆点，对勾弹出", { $0.phase = .delivered(.typed) })
             add(HUDMotion.doneHold, "停 0.6 秒后圆点淡出", { $0.phase = .hidden; $0.previewText = "" })
@@ -108,7 +130,7 @@ public enum HUDDemoTimeline: String, CaseIterable, Identifiable, Sendable {
                 add(0.11, "模型加载中", { $0.model = .loading(progress: p) })
             }
             add(0.2, "模型就绪：虚线环变成墨绿细环，卡片缩回", { $0.model = .ready })
-            add(1.3, "还没说话：只有一粒圆点在呼吸", { $0.inputLevel = 0.02 })
+            add(1.3, "还没说话：只有一粒圆点，静止不重绘", { $0.inputLevel = 0.002 })
             speak(HUDSamples.medium)
             add(0.45, "再按一次：立刻进入处理，文字转灰", { $0.phase = .processing; $0.inputLevel = 0 })
             finishTyped()
@@ -146,6 +168,23 @@ public enum HUDDemoTimeline: String, CaseIterable, Identifiable, Sendable {
             })
             add(3.0, "按 Esc 或点 ×：收起", { $0.phase = .hidden; $0.previewText = "" })
             add(1.0, "", { _ in })
+        case .powerSaving:
+            add(0.6, "按下快捷键（省电模式）：麦克风还没真正开始，图形淡；模型在加载", {
+                $0.powerSaving = true
+                $0.phase = .listening
+                $0.model = .loading(progress: nil)
+                $0.captureStarted = false
+            })
+            add(0.15, "麦克风开始收音：图形变实；模型还在加载（虚线环），卡片照样报收音", { $0.captureStarted = true })
+            murmur(seconds: 0.5, seed: 0.3)
+            add(0.05, "模型就绪：虚线环换成麦克风，卡片不动", { $0.model = .ready })
+            murmur(seconds: 1.6, seed: 1.1)
+            add(1.6, "", { _ in })
+            murmur(seconds: 1.4, seed: 2.7)
+            add(0.5, "再按一次：立刻进入处理，\"正在识别…\"", { $0.phase = .processing; $0.inputLevel = 0 })
+            add(1.4, "一次出字：卡片缩回圆点，对勾弹出", { $0.phase = .delivered(.typed) })
+            add(HUDMotion.doneHold, "停 0.6 秒后圆点淡出", { $0.phase = .hidden })
+            add(1.0, "", { $0 = HUDState(placement: placement) })
         case .noPreview:
             add(0.6, "按下快捷键", { $0.phase = .listening; $0.model = .ready })
             add(1.2, "很快又按了一次：没有预览，直接处理", { $0.phase = .processing })
@@ -202,6 +241,32 @@ public final class HUDDemoPlayer {
         self.note = note
         model.update(state)
     }
+}
+
+#Preview("浮窗 · 省电模式") {
+    VStack(alignment: .leading, spacing: 4) {
+        ForEach(HUDSamples.gallery.suffix(4), id: \.name) { sample in
+            HStack(spacing: 12) {
+                Text(sample.name).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                    .frame(width: 130, alignment: .trailing)
+                HUDView(model: HUDModel(state: sample.state))
+            }
+        }
+    }
+    .padding(20)
+    .background(Palette.page)
+}
+
+#Preview("浮窗 · 省电模式时间线") {
+    @Previewable @State var player = HUDDemoPlayer()
+    VStack(alignment: .leading, spacing: 12) {
+        HUDView(model: player.model)
+        Text(player.note).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+        Button("播放") { player.play(HUDDemoTimeline.powerSaving.steps(), loop: true) }
+    }
+    .padding(24)
+    .frame(width: 560, alignment: .leading)
+    .background(Palette.page)
 }
 
 #Preview("浮窗 · 时间线演示") {

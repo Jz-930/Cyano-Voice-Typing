@@ -11,11 +11,16 @@ struct MenuDemo: View {
     @State private var log = "还没点过菜单项"
     @State private var engineID: String? = "full"
     @State private var microphoneID: String?
+    @State private var powerSaving = DemoOptions.current.powerSaving
+    /// 假装的"这次听写开始时用的值"：切到"聆听中"那一刻记下来，之后再改开关就提示"下次听写生效"。
+    @State private var sessionPowerSaving: Bool?
 
     private var state: MenuBarState {
         var s = MenuBarSamples.state(DemoModel.activities[demo.menuActivity].1)
         s.selectedEngineID = engineID
         s.selectedMicrophoneID = microphoneID
+        s.powerSaving = powerSaving
+        s.sessionPowerSaving = s.activity == .listening ? sessionPowerSaving : nil
         return s
     }
 
@@ -40,13 +45,17 @@ struct MenuDemo: View {
                 Text("屏幕右上角菜单栏里也有一个真的图标，跟着这里的状态变，可以点开。").font(.system(size: 12)).foregroundStyle(.secondary)
             }
             Text(log).font(.system(size: 12)).foregroundStyle(.secondary)
+            Text("省电模式：\(powerSaving ? "开" : "关")　小字：\(state.powerSavingNote)　（切到\"聆听中\"后再改开关，小字变成\"下次听写生效\"）")
+                .font(.system(size: 12)).foregroundStyle(.secondary)
         }
         .frame(height: 300, alignment: .topLeading)
+        .onChange(of: demo.menuActivity, initial: true) { _, _ in sessionPowerSaving = powerSaving }
     }
 
     private var actions: MenuBarActions {
         MenuBarActions(
             toggleDictation: { log = "点了：开始 / 结束听写" },
+            setPowerSaving: { powerSaving = $0; log = "省电模式：\($0 ? "打开" : "关闭")" },
             selectEngine: { engineID = $0; log = "选了引擎：\($0)" },
             selectMicrophone: { microphoneID = $0; log = "选了麦克风：\($0 ?? "系统默认")" },
             openSettings: { log = "点了：设置…" },
@@ -73,7 +82,7 @@ struct MenuDemo: View {
 
 struct SettingsDemo: View {
     var initialPage: String?
-    @State private var values = SettingsSamples.values
+    @State private var values = { var v = SettingsSamples.values; v.powerSaving = DemoOptions.current.powerSaving; return v }()
     @State private var status = DemoOptions.current.modelReleased ? SettingsSamples.released
         : DemoOptions.current.hotkeyBroken ? SettingsSamples.hotkeyBroken : SettingsSamples.status
     @State private var levelOn = false

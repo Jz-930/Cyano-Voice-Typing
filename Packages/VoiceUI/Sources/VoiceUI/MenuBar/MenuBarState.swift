@@ -12,6 +12,11 @@ public struct MenuBarState: Equatable, Sendable {
     public var selectedMicrophoneID: String?
     /// 系统默认输入设备的名字，显示在"系统默认"后面。
     public var systemDefaultMicrophoneName: String?
+    /// 省电模式开关的值（和设置里的 `SettingsValues.powerSaving` 是同一个设置）。
+    public var powerSaving: Bool
+    /// 正在进行的这次听写用的是不是省电模式；没有在听写（或正在处理）时为 nil。
+    /// 和 `powerSaving` 不一样，说明录音途中改过开关：菜单里提示"下次听写生效"。
+    public var sessionPowerSaving: Bool?
 
     public init(activity: MenuBarActivity = .idle,
                 hotkeyLabel: String? = nil,
@@ -19,8 +24,12 @@ public struct MenuBarState: Equatable, Sendable {
                 selectedEngineID: String? = nil,
                 microphones: [MicrophoneOption] = [],
                 selectedMicrophoneID: String? = nil,
-                systemDefaultMicrophoneName: String? = nil)
+                systemDefaultMicrophoneName: String? = nil,
+                powerSaving: Bool = false,
+                sessionPowerSaving: Bool? = nil)
     {
+        self.powerSaving = powerSaving
+        self.sessionPowerSaving = sessionPowerSaving
         self.activity = activity
         self.hotkeyLabel = hotkeyLabel
         self.engines = engines
@@ -42,6 +51,17 @@ public struct MenuBarState: Equatable, Sendable {
         case .processing: return Strings.Menu.statusProcessing
         case let .needsAttention(what): return Strings.Menu.statusNeedsAttention(what)
         }
+    }
+
+    /// 改了省电模式、但要等下次听写才生效（这次听写开始时用的是另一个值）。
+    public var powerSavingTakesEffectNextTime: Bool {
+        guard let session = sessionPowerSaving else { return false }
+        return session != powerSaving
+    }
+
+    /// "省电模式"下面那行小字：平时是"说完后一次出字"，录音途中改过开关时是"下次听写生效"。
+    public var powerSavingNote: String {
+        powerSavingTakesEffectNextTime ? Strings.Menu.powerSavingNextTime : Strings.Menu.powerSavingNote
     }
 
     /// 第一个按钮是"开始听写"还是"结束听写"。
@@ -86,6 +106,8 @@ public enum MenuBarIconStyle: Equatable, Sendable, CaseIterable {
 @MainActor
 public struct MenuBarActions {
     public var toggleDictation: () -> Void
+    /// 勾选或取消"省电模式"。App 存进设置；正在录音时从下一次听写起生效。
+    public var setPowerSaving: (Bool) -> Void
     public var selectEngine: (String) -> Void
     /// nil 表示改回跟随系统默认。
     public var selectMicrophone: (String?) -> Void
@@ -93,12 +115,14 @@ public struct MenuBarActions {
     public var quit: () -> Void
 
     public init(toggleDictation: @escaping () -> Void = {},
+                setPowerSaving: @escaping (Bool) -> Void = { _ in },
                 selectEngine: @escaping (String) -> Void = { _ in },
                 selectMicrophone: @escaping (String?) -> Void = { _ in },
                 openSettings: @escaping () -> Void = {},
                 quit: @escaping () -> Void = {})
     {
         self.toggleDictation = toggleDictation
+        self.setPowerSaving = setPowerSaving
         self.selectEngine = selectEngine
         self.selectMicrophone = selectMicrophone
         self.openSettings = openSettings

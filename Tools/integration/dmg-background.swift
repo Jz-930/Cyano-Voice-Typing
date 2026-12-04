@@ -83,6 +83,11 @@ func render(scale: CGFloat, to url: URL) throws {
     try data.write(to: url)
 }
 
-let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-try render(scale: 1, to: output.appending(path: "background.png"))
-try render(scale: 2, to: output.appending(path: "background@2x.png"))
+@main
+enum DMGBackground {
+    static func main() throws {
+        let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        try render(scale: 1, to: output.appending(path: "background.png"))
+        try render(scale: 2, to: output.appending(path: "background@2x.png"))
+    }
+}

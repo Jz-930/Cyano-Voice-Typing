@@ -11,7 +11,7 @@ struct PreviewActivity {
 
     private static let frameSamples = SpeechAudio.sampleRate / 100
     private static let pauseSamples = 3 * SpeechAudio.sampleRate / 10
-    // 普通间隔加一次停顿确认。长停顿有余裕时才尝试提前复声。
+    // 普通间隔加一次停顿确认。长停顿后首个活动块优先安排预览。
     private static let longPauseSamples = 8 * SpeechAudio.sampleRate / 10
     private static let includedTailSamples = SpeechAudio.sampleRate / 10
     private static let minimumLevel: Float = 0.0012

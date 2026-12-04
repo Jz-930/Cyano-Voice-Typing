@@ -1,5 +1,5 @@
 #!/bin/zsh
-# 用法：run.sh build <Git 提交> [historical]、run.sh sample <提交> <baseline|cadence|integrated|integrated-preview|dual|quiet|historical> [轮数] [起始轮] [full|light]、run.sh clean <提交>
+# 用法：run.sh build <Git 提交> [historical]、run.sh sample <提交> <baseline|baseline-preview|cadence|integrated|integrated-preview|integrated-off|dual|quiet|historical> [轮数] [起始轮] [full|light]、run.sh clean <提交>
 set -euo pipefail
 
 here=${0:A:h}
@@ -56,10 +56,14 @@ case "${1:?缺少操作}" in
     fixture=standard
     case "$profile" in
       baseline) modes=(preview off); states=both ;;
-      integrated|integrated-preview)
+      baseline-preview) modes=(preview); states=both ;;
+      integrated|integrated-preview|integrated-off)
         rg -qx ENERGY_APP_POWER_HUD "$scratch/host-capabilities" || { print -u2 '候选缺少正式省电浮窗'; exit 2; }
         modes=(preview)
-        if [[ "$profile" == integrated ]]; then modes+=(off); fi
+        case "$profile" in
+          integrated) modes+=(off) ;;
+          integrated-off) modes=(off) ;;
+        esac
         states=both
         ;;
       cadence)

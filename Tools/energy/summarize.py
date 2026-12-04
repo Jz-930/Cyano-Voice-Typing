@@ -134,6 +134,10 @@ def rows(path, external_power=None):
         _, _, total_j = energy_window(usage["start"], usage["delivered"], ticks_to_seconds)
         _, talk_gpu, talk_j = energy_window(usage["talkStart"], usage["talkEnd"], ticks_to_seconds)
         _, quiet_gpu, quiet_j = energy_window(usage["silenceSteady"], usage["silenceEnd"], ticks_to_seconds)
+        quiet_end = result["plannedSilenceEnd"]
+        source_start = session["sourceStartedAt"]
+        first_resume = next((request["at"] for request in preview
+                             if request["samples"] > round(quiet_end * 16_000)), None)
         ready_at = session.get("modelReadyAt")
         system = external_power.summarize(stamp["start"], stamp["delivered"]) if external_power else {}
         yield {
@@ -157,8 +161,9 @@ def rows(path, external_power=None):
             "first_text_s": since(text, stamp["start"]),
             "first_hud_target_text_s": since(panel, stamp["start"]),
             "resume_observed_change_s": since(text, stamp["silenceEnd"]),
-            "resume_text_after_frame_s": first_resumed_change(text, preview, session["sourceStartedAt"],
-                                                             result["plannedSilenceEnd"]),
+            "resume_request_after_frame_s": first_resume - (source_start + quiet_end + 0.1)
+            if first_resume is not None else None,
+            "resume_text_after_frame_s": first_resumed_change(text, preview, source_start, quiet_end),
             "load_s": ready_at - stamp["start"] if ready_at else None,
             "delivery_s": receipt["at"] - stamp["stop"],
             "final_audio_s": final["samples"] / 16_000,

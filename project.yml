@@ -65,8 +65,8 @@ targets:
         PRODUCT_MODULE_NAME: CyanoVoiceTyping
         EXECUTABLE_NAME: CyanoVoiceTyping
         CYANO_MODELS_SOURCE: "$(SRCROOT)/models"
-        MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "3"
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "4"
         GENERATE_INFOPLIST_FILE: YES
         # 菜单栏常驻，不显示 Dock 图标。
         INFOPLIST_KEY_LSUIElement: YES

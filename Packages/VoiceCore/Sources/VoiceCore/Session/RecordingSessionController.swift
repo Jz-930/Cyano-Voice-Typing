@@ -350,10 +350,9 @@ public final class RecordingSessionController {
             ? pace.next
             : min(pace.next, pace.last + previewCadence(for: pending))
         let now = ContinuousClock.now
-        // 短停顿沿用普通拍点。长停顿的抢先预览给下个拍点留出推理时间。
+        // 短停顿沿用普通拍点，长停顿后首个活动块立即安排预览。
         let earlyResume = pending == .resumedAfterLongPause && canTranscribePreview
-            && now + .milliseconds(350) <= pacedDeadline
-        let deadline = earlyResume ? now : pacedDeadline
+        let deadline = earlyResume ? min(now, scheduledPreview ?? now) : pacedDeadline
         if scheduledPreview == deadline { return }
 
         previewTask?.cancel()
@@ -381,6 +380,16 @@ public final class RecordingSessionController {
     private func runPreview(generation current: Int, earlyResume: Bool) async {
         defer {
             if !Task.isCancelled, generation == current, phase == .recording {
+                if earlyResume, let pace = previewPace {
+                    let now = ContinuousClock.now
+                    let interval = pace.last.duration(to: pace.next)
+                    if pace.next <= now, interval > .zero {
+                        // 略过抢先识别占用的普通拍点，下一拍继续沿用原有相位。
+                        let skipped = (pace.next.duration(to: now) / interval).rounded(.down) + 1
+                        let next = pace.next + interval * skipped
+                        previewPace = (next - interval, next)
+                    }
+                }
                 previewTask = nil
                 schedulePreview()
             }

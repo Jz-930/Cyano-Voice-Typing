@@ -15,6 +15,7 @@ struct Checkpoint: Encodable {
     let usage: ProcessSample
     let audioSeconds: Double
     let panelVisible: Bool
+    let panelRequestedVisible: Bool
     let captureCard: Bool?
     let didCapture: Bool?
 }
@@ -43,6 +44,7 @@ struct MeasurementResult: Encodable {
     let plannedSilenceEnd: Double
     let plannedStop: Double
     let reducedMotion: Bool
+    let displayState: String
     let cpuTimebase: CPUTimebase
     let idleStart: ProcessSample
     let idleEnd: ProcessSample
@@ -57,6 +59,7 @@ struct Arguments {
     let states: String
     let report: URL
     let fixture: SpeechFixture
+    let expectedScreenAwake = ProcessInfo.processInfo.environment["CYANO_MEASURE_SCREEN"] != "sleeping"
 
     var interval: Double {
 #if ENERGY_CONTINUOUS_CADENCE
@@ -138,6 +141,9 @@ final class EnergyMeasurement {
         // 先让宿主空转，排除界面和 AppKit 初始化的一次性工作。
         try await Task.sleep(for: .seconds(1))
         let idleStart = try ProcessSample.read()
+        guard idleStart.screenAwake == args.expectedScreenAwake else {
+            throw BenchError("当前显示器为\(idleStart.screenAwake ? "亮屏" : "休眠")，与计划不一致")
+        }
         try await Task.sleep(for: .seconds(5))
         let idleEnd = try ProcessSample.read()
 
@@ -166,6 +172,7 @@ final class EnergyMeasurement {
                                  plannedSilenceStart: speech.silenceStart, plannedSilenceEnd: speech.silenceEnd,
                                  plannedStop: speech.stopAt,
                                  reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                                 displayState: args.expectedScreenAwake ? "awake" : "sleeping",
                                  cpuTimebase: try CPUTimebase.read(),
                                  idleStart: idleStart, idleEnd: idleEnd, sessions: sessions)
     }
@@ -201,27 +208,45 @@ final class EnergyMeasurement {
         let receipts = await delivery.receipts.filter { $0.at >= start.usage.at }
         let final = requests.filter { $0.purpose == .final }
         let recording = checkpoints.dropFirst().dropLast()
-        guard recording.allSatisfy({ $0.panelVisible && $0.usage.screenAwake }),
-              checkpoints[checkpoints.count - 2].audioSeconds >= speech.stopAt - 0.35,
-              receipts.count == 1, final.count == 1, final[0].outcome == "returned",
-              final[0].samples >= speech.samples.count,
-              args.previewEnabled ? !controllerChanges.isEmpty : requests.count == 1
-        else { throw BenchError("会话证据不完整") }
-
-#if ENERGY_APP_POWER_HUD
-        guard recording.allSatisfy({ $0.captureCard == !args.previewEnabled && $0.didCapture == true }) else {
-            throw BenchError("省电浮窗或实际收音状态不一致")
+        let result = SessionResult(temperature: temperature, sourceStartedAt: sourceStartedAt,
+                                   modelReadyAt: expectedState == .unloaded ? readyAt : nil,
+                                   controllerChanges: controllerChanges, panelChanges: panelChanges,
+                                   checkpoints: checkpoints, requests: requests, receipts: receipts)
+        let hidden = recording.filter { point in
+            !(args.expectedScreenAwake ? point.panelVisible : point.panelRequestedVisible)
+        }.map(\.name)
+        let wrongScreen = recording.filter { $0.usage.screenAwake != args.expectedScreenAwake }.map(\.name)
+        let stopDuration = checkpoints[checkpoints.count - 2].audioSeconds
+        var complaints = [String]()
+        if !hidden.isEmpty { complaints.append("浮窗缺失点=\(hidden)") }
+        if !wrongScreen.isEmpty { complaints.append("屏幕状态不符=\(wrongScreen)") }
+        if stopDuration < speech.stopAt - 0.35 { complaints.append("结束时已录=\(stopDuration) 秒") }
+        if receipts.count != 1 || final.count != 1 || final.first?.outcome != "returned" {
+            complaints.append("送达次数=\(receipts.count)，最终请求数=\(final.count)")
         }
+        if let final = final.first, final.samples < speech.samples.count {
+            complaints.append("最终样本数=\(final.samples)，目标至少=\(speech.samples.count)")
+        }
+        if args.previewEnabled ? controllerChanges.isEmpty : requests.count != 1 {
+            complaints.append("识别请求数=\(requests.count)，预览文字变化次数=\(controllerChanges.count)")
+        }
+#if ENERGY_APP_POWER_HUD
+        let badCapture = recording.filter { $0.captureCard != !args.previewEnabled || $0.didCapture != true }
+        if !badCapture.isEmpty { complaints.append("收音卡状态不符=\(badCapture.map(\.name))") }
 #endif
-        return SessionResult(temperature: temperature, sourceStartedAt: sourceStartedAt,
-                             modelReadyAt: expectedState == .unloaded ? readyAt : nil,
-                             controllerChanges: controllerChanges, panelChanges: panelChanges,
-                             checkpoints: checkpoints, requests: requests, receipts: receipts)
+        if !complaints.isEmpty {
+            let diagnostic = args.report.deletingPathExtension()
+                .appendingPathExtension("invalid-\(ProcessInfo.processInfo.processIdentifier)")
+            try JSONEncoder().encode(result).write(to: diagnostic, options: .atomic)
+            throw BenchError("会话证据不完整（\(complaints.joined(separator: "，"))）")
+        }
+        return result
     }
 
     private func checkpoint(_ name: String) throws -> Checkpoint {
         Checkpoint(name: name, usage: try ProcessSample.read(), audioSeconds: duration,
-                   panelVisible: panel.visible, captureCard: panel.captureCard, didCapture: panel.didCapture)
+                   panelVisible: panel.visible, panelRequestedVisible: panel.requestedVisible,
+                   captureCard: panel.captureCard, didCapture: panel.didCapture)
     }
 
     private func observe(_ snapshot: SessionSnapshot) {

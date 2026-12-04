@@ -41,6 +41,7 @@ final class MeasurementPanel {
     private let model = PanelModel()
     private var previousPreview = ""
     private var displayedPreview = ""
+    private(set) var requestedVisible = false
 
     var visible: Bool { host.isVisible && host.windowNumber > 0 }
 
@@ -64,8 +65,9 @@ final class MeasurementPanel {
         guard let screen = NSScreen.main else { throw BenchError("没有可用显示器") }
         host.ignoresMouseEvents = true
         let content = factory.makeContent(model: model, hooks: PanelHostHooks(
-            retry: {}, cancel: {}, setOnScreen: { [weak host] in
-                if $0 { host?.show() } else { host?.hide() }
+            retry: {}, cancel: {}, setOnScreen: { [weak self] in
+                self?.requestedVisible = $0
+                if $0 { self?.host.show() } else { self?.host.hide() }
             }, setAcceptsMouse: { _ in }, closed: {}))
         let layout = content.layout(.init(caretRect: nil, visibleFrame: screen.visibleFrame, preference: .bottom))
         model.placement = layout.placement
